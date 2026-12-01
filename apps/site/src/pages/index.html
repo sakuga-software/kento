@@ -68,7 +68,7 @@ preloadPhoto: true
 <ul class="plain">
 <li><h3 class="h3">It reads only what changed</h3><p class="small muted">After the first review, each push gets a review of the new commits. When the code under a finding changes, Kentō checks the fix and resolves its own thread.</p></li>
 <li><h3 class="h3">A rejection sticks</h3><p class="small muted">Reply <span class="code" style="font-size:13px">@kento-review reject</span> with a reason. Kentō stores it and does not raise the same defect on the same code again.</p></li>
-<li><h3 class="h3">Quiet when there is nothing to say</h3><p class="small muted">A second pass checks each candidate against the code before it is posted. Below 70 % confidence a finding is marked “to consider” and never blocks the merge.</p></li>
+<li><h3 class="h3">Quiet when there is nothing to say</h3><p class="small muted">A second pass checks each candidate against the code before it is posted. A P0 or P1 below 70 % confidence is marked “to check” and does not block the merge.</p></li>
 </ul>
 </div>
 <div class="panel figures">
@@ -106,7 +106,7 @@ preloadPhoto: true
 <div class="grid2">
 <div class="stack">
 <h2 class="h2">What leaves your network</h2>
-<p class="muted">One request per pass, to the model provider you choose. It holds the diff, the code around it, the commit messages, your review rules, and the earlier threads of the pull request. With Ollama on your own network, nothing leaves it.</p>
+<p class="muted">One request per pass, to the model provider you choose. It holds the diff, the code around it, the commit subject lines, your review rules, and the earlier threads of the pull request. With Ollama on your own network, nothing leaves it.</p>
 <p><a href="/docs/security/" class="small">Every call, with its token and its scope →</a></p>
 </div>
 <div class="stack">
