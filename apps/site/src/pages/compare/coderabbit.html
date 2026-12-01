@@ -1,0 +1,43 @@
+<!--
+title: Kentō vs CodeRabbit: a self-hosted, open-source alternative
+description: Kentō is an open-source alternative to CodeRabbit that you host yourself, with your own model key and no per-seat price. A comparison of price, self-hosting, data and features.
+path: /compare/coderabbit/
+section: compare
+-->
+<p class="crumb"><a href="/compare/" class="nolink">Compare</a> / CodeRabbit</p>
+<h1>Kentō and CodeRabbit</h1>
+<p class="lede muted">CodeRabbit is a hosted reviewer with a price per developer. Kentō is open source and runs on your servers, and you pay only your model provider. CodeRabbit's figures come from its own pages, read on 1 December 2026.</p>
+
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col"></th><th scope="col">Kentō</th><th scope="col">CodeRabbit</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price</th><td>Free. Your model provider bills each review: $0.08 at the median in our setup</td><td>$24, $48 or $72 per developer a month billed yearly; $30, $60 or $90 monthly. Each plan has an hourly cap of reviews per developer</td></tr>
+<tr><th scope="row">Free use</th><td>Every feature, every repository</td><td>Public repositories</td></tr>
+<tr><th scope="row">Self-hosted</th><td>Yes, with one compose file</td><td>Enterprise plan, from 500 seats</td></tr>
+<tr><th scope="row">Model key</th><td>Yours: Anthropic, OpenRouter, an OpenAI-compatible API, or Ollama</td><td>Yours only when self-hosted</td></tr>
+<tr><th scope="row">Source code</th><td>AGPL-3.0, prompts included</td><td>Proprietary</td></tr>
+<tr><th scope="row">Git hosts</th><td>GitHub, GitHub Enterprise Server</td><td>GitHub, GitLab, Bitbucket, Azure DevOps</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Sources: <a href="https://www.coderabbit.ai/pricing">coderabbit.ai/pricing</a>, <a href="https://docs.coderabbit.ai/self-hosted/overview">docs.coderabbit.ai/self-hosted</a>, <a href="https://docs.coderabbit.ai/platforms/overview">docs.coderabbit.ai/platforms</a>.</p>
+
+<h2 id="cost">What a team of ten pays</h2>
+<p>Take ten developers who open 300 pull requests a month. On CodeRabbit's middle plan, billed yearly, that is $480 a month. With Kentō at the balanced tier, our repositories average about 3.5 reviews for each pull request, so the model calls come to about $85 a month. The server that runs Kentō is yours to provide.</p>
+<p>A cap in Kentō's settings stops the queue before the month goes over the amount you set.</p>
+
+<h2 id="data">Where the code goes</h2>
+<p>With Kentō, the diff goes from your runner to the model provider you choose, and to nobody else. With Ollama on your network, it does not leave it. <a href="/docs/security/">What leaves your network</a> lists each call.</p>
+
+<h2 id="differences">Other differences</h2>
+<ul>
+<li>Kentō keeps each finding from push to push. It resolves the thread when a fix settles it, and a finding you reject with a reason stays out of later reviews.</li>
+<li>Kentō shows, for each repository, how many of its findings were fixed and how many were rejected.</li>
+<li>CodeRabbit supports more git hosts, and has chat and many integrations that Kentō does not have.</li>
+</ul>
+
+<div class="next">
+<a href="/docs/quickstart/">Install Kentō →</a>
+<a href="/compare/" class="muted">All comparisons</a>
+</div>

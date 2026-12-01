@@ -1,6 +1,7 @@
 
 .nav-links a[aria-current]{text-decoration:underline}
 .docs{display:grid;grid-template-columns:200px minmax(0,1fr);gap:72px;padding-top:56px;padding-bottom:128px;align-items:start}
+.page{padding-top:56px;padding-bottom:128px}
 .side{position:sticky;top:24px;font-size:15px;line-height:22px}
 .side p{margin:0 0 8px;font-size:13px;line-height:20px;color:var(--ink-muted)}
 .side ul{margin:0 0 28px;padding:0;list-style:none}
@@ -31,6 +32,7 @@
 .src{margin-top:12px;font-size:13px;line-height:20px;color:var(--ink-muted)}
 @media (max-width:900px){
   .docs{grid-template-columns:minmax(0,1fr);gap:32px;padding-top:32px;padding-bottom:88px}
+  .page{padding-top:32px;padding-bottom:88px}
   .side{position:static;display:flex;flex-wrap:wrap;gap:0 32px}
   .side ul{margin-bottom:16px}
   .doc h1{font-size:34px;line-height:40px}
