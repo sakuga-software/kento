@@ -1,0 +1,25 @@
+<!--
+title: Kentō documentation
+description: How to install Kentō, the self-hosted AI reviewer for GitHub pull requests, how to read its findings, what it sends to your model provider, and how we test changes to the review.
+path: /docs/
+section: docs
+-->
+<p class="crumb">Docs</p>
+<h1>Kentō documentation</h1>
+<p class="lede muted">Kentō reviews the pull requests of your GitHub repositories with a language model. On each push, a runner reads the diff and the code around it, and the service posts one review with its findings, a score, a label and a check.</p>
+<p>You run the service, its Postgres database and the runners. The runners call the model provider you choose: Anthropic, OpenRouter, a server with the OpenAI API, or Ollama on your own network.</p>
+
+<div class="cards">
+<a class="card" href="/docs/quickstart/"><span class="h3">Quickstart</span><p class="small muted">From an empty host to the first review: a GitHub App, one compose file, one runner and a model key.</p></a>
+<a class="card" href="/docs/findings/"><span class="h3">Findings and the score</span><p class="small muted">What each part of a finding means, the priorities, the 1 to 5 score, and how a finding moves from push to merge.</p></a>
+<a class="card" href="/docs/security/"><span class="h3">What leaves your network</span><p class="small muted">Each call between GitHub, the service, a runner and the model provider, and what Kentō keeps.</p></a>
+<a class="card" href="/docs/benchmark/"><span class="h3">How we test prompt changes</span><p class="small muted">The bench that accepts or sends back each change to the review, with its recent results.</p></a>
+</div>
+
+<h2 id="what-a-pull-request-gets">What a pull request gets</h2>
+<ul>
+<li>A block at the end of the description, replaced on each push. It holds the score, one sentence on whether the pull request can merge, the findings, a summary, and what the review did not read.</li>
+<li>A label <code>review: N/5</code> and a check with the score.</li>
+<li>One review with an inline comment for each <code>P0</code> or <code>P1</code> on a changed line. The comment gives the failure scenario and the fix, with a GitHub suggestion when the fix is a few lines.</li>
+</ul>
+<p>The full reference, with the configuration and every command, is in the <a href="https://github.com/sakuga-software/kento#readme">README of the repository</a>.</p>

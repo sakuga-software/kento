@@ -1,0 +1,177 @@
+<!--
+title: Kentō, AI code review you host yourself
+description: Kentō reviews your GitHub pull requests on your own runners, with your own model key. When you reject a finding, it stays rejected on the next push. Open source, AGPL-3.0.
+ogDescription: Reviews your GitHub pull requests on your own runners, with your own model key. It remembers what you rejected.
+path: /
+preloadPhoto: true
+-->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Kentō","url":"https://kento-review.com/","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, Docker","description":"Open-source AI code review for GitHub pull requests, self-hosted on your own runners with your own model key. Rejected findings stay rejected on the next push.","license":"https://www.gnu.org/licenses/agpl-3.0.html","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"codeRepository":"https://github.com/sakuga-software/kento","author":{"@type":"Organization","name":"Sakuga Software","url":"https://sakuga.dev"}}
+</script>
+
+<section class="wrap hero">
+<div class="hero-copy">
+<h1 class="h1">AI code review you host yourself. <span class="muted">It remembers what you rejected.</span></h1>
+<p class="lede muted">Kentō reviews your GitHub pull requests on your own runners, with your own model key. When you reject a finding, it stays rejected on the next push.</p>
+<div class="actions">
+<a class="pill primary" href="#install">Install it on your server</a>
+<a href="https://github.com/sakuga-software/kento/pulls?q=is%3Apr" class="small nolink">See real reviews on our repository →</a>
+</div>
+</div>
+<figure>
+<div class="art">
+<img class="photo" src="/paper.jpg" srcset="/paper-1000.jpg 1000w, /paper.jpg 2000w" sizes="(max-width: 1248px) 100vw, 1152px" alt="" width="2000" height="1116" fetchpriority="high">
+<div class="thread gh" role="img" aria-label="Example of a Kentō review thread on GitHub. Kentō reports that a refund can be issued twice when the payment webhook is retried. The developer fixes it, and Kentō checks the fix and resolves the thread.">
+<div class="gh-file"><span class="m">src/billing/refunds.ts</span><span class="gh-pill">Resolved</span></div>
+<div class="gh-diff">
+<div class="gh-row"><span>41</span><span>+</span><span>  const existing = await refunds.find(charge.id)</span></div>
+<div class="gh-row"><span>42</span><span>+</span><span>  if (existing) return existing</span></div>
+<div class="gh-row"><span>43</span><span>+</span><span>  return refunds.insert({ chargeId: charge.id, amount })</span></div>
+</div>
+<div class="gh-c">
+<div class="gh-av"><img src="/seal.svg" alt=""></div>
+<div class="gh-body">
+<div class="gh-who"><b>kento-review</b><span class="gh-bot">bot</span><span>2 hours ago</span></div>
+<div class="gh-title"><span class="gh-p1">P1</span><span>A retried webhook can refund the same charge twice</span><span class="gh-id m">#a41c07</span></div>
+<p>The check at line 41 and the insert at line 43 run outside one transaction. When the payment provider retries the webhook, two workers can both find no refund and both insert one. The customer gets the money back twice.</p>
+<p><b>Fix:</b> add a unique constraint on <code>refunds.charge_id</code>, and return the existing refund when the insert conflicts.</p>
+<div class="gh-foot">Wrong finding? Reply <code>@kento-review reject &lt;cause&gt;</code> in this thread.</div>
+</div>
+</div>
+<div class="gh-c">
+<div class="gh-av p">DK</div>
+<div class="gh-body">
+<div class="gh-who"><b>dana-k</b><span>1 hour ago</span></div>
+<p>Good catch. Fixed in <span class="lk m">7be20d1</span>, with the constraint and a test that sends the webhook twice.</p>
+</div>
+</div>
+<div class="gh-c">
+<div class="gh-av"><img src="/seal.svg" alt=""></div>
+<div class="gh-body">
+<div class="gh-who"><b>kento-review</b><span class="gh-bot">bot</span><span>58 minutes ago</span></div>
+<p>Commit <span class="lk m">7be20d1</span> adds <code>unique (charge_id)</code> and catches the conflict in <code>issueRefund</code>, so a retried webhook gets the first refund back. Thread resolved.</p>
+</div>
+</div>
+</div>
+<img class="seal" src="/seal.svg" alt="" width="148" height="148">
+</div>
+<figcaption class="cap" style="margin-top:14px">An example thread. Kentō posts this format on your pull requests: the priority, how it fails, a fix, and how to reject it.</figcaption>
+</figure>
+</section>
+
+<section id="findings" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">Findings carry over from push to push</h2>
+<p class="muted">A prompt in a CI job starts from zero on each push. Kentō keeps every finding and its thread until the pull request closes.</p>
+</div>
+<ul class="plain">
+<li><h3 class="h3">It reads only what changed</h3><p class="small muted">After the first review, each push gets a review of the new commits. When the code under a finding changes, Kentō checks the fix and resolves its own thread.</p></li>
+<li><h3 class="h3">A rejection sticks</h3><p class="small muted">Reply <span class="code" style="font-size:13px">@kento-review reject</span> with a reason. Kentō stores it and does not raise the same defect on the same code again.</p></li>
+<li><h3 class="h3">Quiet when there is nothing to say</h3><p class="small muted">A second pass checks each candidate against the code before it is posted. Below 70 % confidence a finding is marked “to consider” and never blocks the merge.</p></li>
+</ul>
+</div>
+<div class="panel figures">
+<div><div class="figure-n num">$0.08</div><p class="small muted">for a median review on the balanced tier, paid to your model provider</p></div>
+<div><div class="figure-n num">1,768</div><p class="small muted">findings fixed before merge, on 1,224 pull requests</p></div>
+<div><div class="figure-n num">Under 1 in 5</div><p class="small muted">findings rejected as wrong by the developer</p></div>
+<p class="cap">We run Kentō on every pull request of our 25 repositories. Figures from 29 Oct to 28 Nov 2026. A rejection is a reply or a 👎 on the comment, so that count is exact. A fix is a finding whose code changed and that the next review did not find again.</p>
+</div>
+</section>
+
+<section id="cost" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">What it costs</h2>
+<p class="muted">Kentō is free. You pay your model provider for each review, with your own key, and the costs screen shows every cent by day, repository and model.</p>
+<p class="muted">A team that opens 300 pull requests a month pays about $85 in model calls on the balanced tier. A monthly cap stops the queue before the bill goes over it.</p>
+</div>
+<div>
+<div class="tbl-wrap">
+<table class="tbl num">
+<thead><tr><th scope="col">Tier</th><th scope="col">Model</th><th scope="col" class="r">Median review</th><th scope="col" class="r">p90</th><th scope="col" class="r">Reviews</th></tr></thead>
+<tbody>
+<tr><th scope="row">Lite</th><td>Claude Sonnet 5.5 in our setup, Haiku 5.5 by default</td><td class="r">$0.064</td><td class="r">$0.17</td><td class="r">89</td></tr>
+<tr><th scope="row">Balanced, the tier we run</th><td>Claude Sonnet 5.5</td><td class="r">$0.081</td><td class="r">$0.19</td><td class="r">4,033</td></tr>
+<tr><th scope="row">Heavy</th><td>Claude Opus 5.5</td><td class="r">$0.32</td><td class="r">$0.51</td><td class="r">181</td></tr>
+</tbody>
+</table>
+</div>
+<p class="cap" style="margin:14px 0 0">Our 25 repositories, 29 Oct to 28 Nov 2026, Anthropic with prompt caching. Seat-based reviewers list $24 to $90 per developer a month (CodeRabbit), and Cursor Bugbot $1 to $1.50 per run, hosting included.</p>
+</div>
+</div>
+</section>
+
+<section id="network" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">What leaves your network</h2>
+<p class="muted">One request per pass, to the model provider you choose. It holds the diff, the code around it, the commit messages, your review rules, and the earlier threads of the pull request. With Ollama on your own network, nothing leaves it.</p>
+<p><a href="/docs/security/" class="small">Every call, with its token and its scope →</a></p>
+</div>
+<div class="stack">
+<div class="panel flow">
+<div class="box solid">
+<div class="cap">Your servers</div>
+<div class="h3">Kentō service, Postgres, runners</div>
+<p class="small muted">Takes the GitHub webhook, clones read-only, posts the review.</p>
+</div>
+<svg width="72" height="16" viewBox="0 0 72 16" aria-hidden="true"><path d="M8 8h52" stroke="currentColor" stroke-width="1.5"/><path d="M56 3l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+<div class="box">
+<div class="cap">You choose</div>
+<div class="h3">Model provider</div>
+<p class="small muted">Anthropic, OpenRouter, any OpenAI-compatible API, or Ollama.</p>
+</div>
+</div>
+<ul class="plain small">
+<li>No telemetry. The service never calls Sakuga Software.</li>
+<li>A runner gets a read-only token for one repository, valid one hour. It never runs the code of the pull request.</li>
+<li>The private key of your GitHub App stays in the service.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section id="install" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">Self-hosted, or hosted by us</h2>
+<p class="muted">Kentō is AGPL-3.0 with every feature in the open. One host with Docker, a domain with HTTPS and a GitHub organization you administer are enough to start.</p>
+<div class="panel" style="margin-top:24px">
+<pre class="code">git clone https://github.com/sakuga-software/kento
+cd kento &amp;&amp; cp .env.example .env
+docker compose up -d --build</pre>
+</div>
+<p class="cap" style="margin-top:10px">Fill <span class="code" style="font-size:12px">.env</span> with your GitHub App and your URL first. <a href="/docs/quickstart/">The quickstart</a> lists every field.</p>
+</div>
+<div>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col" style="width:30%"></th><th scope="col">Self-hosted</th><th scope="col">Hosted</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price</th><td>Free</td><td>On request</td></tr>
+<tr><th scope="row">Model key</th><td>Yours</td><td>Yours</td></tr>
+<tr><th scope="row">Where it runs</th><td>Your servers</td><td>Our servers in France (Scaleway), or your runners</td></tr>
+<tr><th scope="row">Upgrades</th><td>You pull a tagged release</td><td>We deploy each release</td></tr>
+<tr><th scope="row">Support</th><td>GitHub issues</td><td>By email, from the people who build it</td></tr>
+</tbody>
+</table>
+</div>
+<p class="small muted" style="margin:20px 0 0">If you only run Kentō on your own code, the AGPL asks nothing of you. If you change it and offer it as a service, you share your version with its users.</p>
+</div>
+</div>
+</section>
+
+<section class="wrap close">
+<div class="close-row">
+<div>
+<h2 class="h2">Start with one repository</h2>
+<p class="muted">The quickstart goes from an empty server to the first review on one of your pull requests.</p>
+</div>
+<div class="close-links">
+<a href="/docs/benchmark/" class="small nolink">How we test prompt changes</a>
+<a class="pill primary" href="/docs/quickstart/">Read the quickstart</a>
+</div>
+</div>
+</section>
+

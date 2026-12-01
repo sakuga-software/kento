@@ -1,0 +1,77 @@
+<!--
+title: Quickstart · Kentō docs
+description: Install Kentō on your own server: create a GitHub App, start the service, Postgres and a runner with Docker Compose, add a model key, and get the first AI review on a pull request.
+path: /docs/quickstart/
+section: docs
+-->
+<p class="crumb">Docs / Start</p>
+<h1>Quickstart</h1>
+<p class="lede muted">From an empty host to the first review on one of your pull requests. You create a GitHub App, start one compose file with the service, its database and a runner, and give it a model key.</p>
+
+<h2 id="before-you-start">Before you start</h2>
+<ul>
+<li>A host with Docker and Compose, and a domain whose HTTPS reaches port 3000 of the service. GitHub sends the webhook over HTTPS only.</li>
+<li>Owner rights on the GitHub account or organization that will own the App.</li>
+<li><code>openssl</code>, to make the secrets, and a secret store to keep them.</li>
+<li>A key for a model provider: Anthropic, OpenRouter, a server with the OpenAI API, or none for Ollama.</li>
+</ul>
+
+<h2 id="github-app">1. Create the GitHub App</h2>
+<p>Kentō posts on GitHub as an App of yours. In <b>Settings › Developer settings › GitHub Apps › New GitHub App</b>, set the webhook URL to <code>https://kento.example.com/webhooks/github</code> and the callback URL to <code>https://kento.example.com/auth/github/callback</code>. Then give it these permissions.</p>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col">Permission</th><th scope="col">Access</th><th scope="col">Why</th></tr></thead>
+<tbody>
+<tr><th scope="row">Contents</th><td>Read and write</td><td>Clone the pull request. Write is only for resolving the threads that a fix settled. With read only, Kentō answers them and resolves none.</td></tr>
+<tr><th scope="row">Pull requests</th><td>Read and write</td><td>The review, its inline comments, and the block of the description.</td></tr>
+<tr><th scope="row">Issues</th><td>Read and write</td><td>The label <code>review: N/5</code> and the replies to a command.</td></tr>
+<tr><th scope="row">Checks</th><td>Read and write</td><td>The check with the score.</td></tr>
+<tr><th scope="row">Members (organization)</th><td>Read</td><td>Whether a person who signs in is an admin or a member.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Subscribe to <b>Pull request</b>, <b>Issue comment</b> and <b>Pull request review comment</b>. Generate a private key and a client secret, and keep both in your secret store. The <a href="https://github.com/sakuga-software/kento/blob/main/apps/web/DEPLOY.md#3-the-github-app">deployment guide</a> has every field of the App.</p>
+
+<h2 id="start">2. Start the service</h2>
+<p>The repository has a <code>compose.yaml</code> that runs the service, Postgres and one runner on one host.</p>
+<pre>git clone https://github.com/sakuga-software/kento
+cd kento
+cp .env.example .env
+openssl rand -hex 32      # GITHUB_WEBHOOK_SECRET, KENTO_SESSION_SECRET,
+                          # KENTO_RUNNER_REGISTRATION_TOKEN: one each
+openssl rand -base64 32   # KENTO_SECRETS_KEY
+docker compose up -d --build</pre>
+<p>Fill <code>.env</code> before the last command:</p>
+<ul>
+<li>the App ID, its private key, its client ID and secret, and the secrets above;</li>
+<li><code>KENTO_PUBLIC_URL</code>, the HTTPS origin of your proxy;</li>
+<li><code>KENTO_BOT_LOGIN</code>, the login of your App's bot, <code>&lt;slug of your App&gt;[bot]</code>. With the wrong login, each push posts a new review instead of updating the last one;</li>
+<li><code>KENTO_ALLOWED_ORGS</code>, the accounts you serve. If it is empty, any account that installs your App gets reviews on your runner.</li>
+</ul>
+<p>A missing or invalid value stops the service before it listens. The log names the variable, never its value.</p>
+<p><code>compose.yaml</code> publishes port 3000 on <code>127.0.0.1</code> only. Put a TLS reverse proxy on the same host in front of it.</p>
+<div class="note">
+<p><b>Check it.</b> <code>curl https://kento.example.com/healthz</code> answers <code>"status":"ok"</code>, with the database latency and the number of migrations applied. The log of the service shows <code>runner.registered</code> when the runner of the compose file connects.</p>
+</div>
+
+<h2 id="install">3. Install the App and enable repositories</h2>
+<p>Install the App on your organization, sign in to Kentō with GitHub, and click <b>Enable</b> on each repository to review in <b>Repos</b>. Until then, a pull request of that repository gets no job. A member of the organization reads every screen. An admin of the organization changes the settings.</p>
+
+<h2 id="provider">4. Add a model provider</h2>
+<p>In <b>Settings › Providers and keys</b>, add the provider and its key. Kentō encrypts the key with <code>KENTO_SECRETS_KEY</code> (AES-256-GCM). Each level has its model, and you can change them per organization and per repository.</p>
+<p>A runner can also call the model with its own key: set <code>PROVIDER_KIND</code> and <code>PROVIDER_API_KEY</code> in its environment. The <a href="https://github.com/sakuga-software/kento/blob/main/apps/runner/README.md">runner guide</a> explains both modes, and how to run Ollama next to it.</p>
+
+<h2 id="first-review">5. Open a pull request</h2>
+<p>Push to an open pull request of an enabled repository. The runner claims the job, and the review appears on GitHub with its block in the description, a label and a check.</p>
+<h3 id="nothing-happens">Nothing after a minute?</h3>
+<ul>
+<li>In the App, <b>Advanced › Recent deliveries</b> shows a 503: <code>GITHUB_WEBHOOK_SECRET</code> is missing.</li>
+<li>The log gives <code>"reason":"repository is not enabled"</code>: enable it in <b>Repos</b>.</li>
+<li>The job waits in the queue: no runner is online. The <b>Runners</b> screen shows each runner and its last contact.</li>
+<li>The job failed: the comment on the pull request gives the reason.</li>
+</ul>
+
+<div class="next">
+<a href="/docs/findings/">Next: findings and the score →</a>
+<a href="/docs/security/" class="muted">What leaves your network</a>
+</div>

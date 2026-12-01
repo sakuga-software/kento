@@ -1,0 +1,71 @@
+<!--
+title: What leaves your network · Kentō docs
+description: Each call between GitHub, the Kentō service, a runner and the model provider: what it carries, which token it uses, what the model receives, and what Kentō keeps.
+path: /docs/security/
+section: docs
+-->
+<p class="crumb">Docs / Security</p>
+<h1>What leaves your network</h1>
+<p class="lede muted">Each call between GitHub, the service, a runner and the model provider: what it carries, who can read it, and what Kentō keeps. Written for the person who signs off on the install.</p>
+
+<h2 id="calls">The calls of one review</h2>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col">From, to</th><th scope="col">Carries</th><th scope="col">Authenticated by</th></tr></thead>
+<tbody>
+<tr><th scope="row">GitHub to service</th><td>The pull request or comment event: repository, pull request number, head commit, the text of a comment</td><td>HMAC signature with your webhook secret, over HTTPS</td></tr>
+<tr><th scope="row">Runner to service</th><td>Claim, heartbeat and result of a job. The service answers with the job and a GitHub token</td><td>Runner token, over HTTPS, outbound from the runner</td></tr>
+<tr><th scope="row">Runner to GitHub</th><td>A clone of the pull request, without checkout</td><td>Installation token for one repository, <code>contents: read</code>, valid one hour</td></tr>
+<tr><th scope="row">Runner to provider</th><td>The request of the review (next section)</td><td>The provider key</td></tr>
+<tr><th scope="row">Service to GitHub</th><td>The review, its comments, the block of the description, the label and the check</td><td>The App's private key, which never leaves the service</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="provider">What the model provider receives</h2>
+<p>One request for each pass of the review. It holds:</p>
+<ul>
+<li>the diff of the pull request, with the whole function around each change;</li>
+<li>unchanged code that the change depends on: the definitions it uses, and the tables it reads or writes with their migrations. At the balanced and heavy levels, also the callers of the changed code;</li>
+<li>the subject lines of the commits;</li>
+<li>the review rules of the organization and the repository, and the <code>CLAUDE.md</code> and <code>AGENTS.md</code> of the head commit, up to 400 lines each;</li>
+<li>the earlier findings of the pull request with their status, and the replies people wrote in their threads.</li>
+</ul>
+<p>Pick a provider whose retention and training terms suit that code. The provider form shows the terms of each known provider, with their source and the day they were read. With OpenRouter, Kentō asks only for providers with zero data retention that do not collect data. With Ollama, vLLM or llama.cpp on your network, the request stays there.</p>
+<p>Everything the model reads is data. A comment or a line of code that tells it to approve is not followed.</p>
+
+<h2 id="kept">What Kentō keeps</h2>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col">Data</th><th scope="col">Where</th><th scope="col">Kept</th></tr></thead>
+<tbody>
+<tr><th scope="row">Jobs, with their review</th><td>Postgres</td><td>180 days after they were created. The last 20 published reviews and the last failed job of each repository stay.</td></tr>
+<tr><th scope="row">Findings, their events, the rules</th><td>Postgres</td><td>Until you delete them</td></tr>
+<tr><th scope="row">Provider keys</th><td>Postgres, encrypted with AES-256-GCM and <code>KENTO_SECRETS_KEY</code></td><td>Until you remove the provider</td></tr>
+<tr><th scope="row">The clone of a pull request</th><td>The runner's temporary disk</td><td>Removed at the end of the job</td></tr>
+</tbody>
+</table>
+</div>
+<p>Kentō has no telemetry. The service talks to GitHub and to your model providers, and to nothing else.</p>
+
+<h2 id="runners">Secrets, tokens and runners</h2>
+<ul>
+<li>The App's private key stays in the environment of the service. Runners get short installation tokens instead.</li>
+<li>A runner never runs the code of a pull request, and never writes on GitHub.</li>
+<li>A runner of an organization never receives a key of the service. Only a trusted runner of the service itself can receive the service's provider key, for a job of an organization that has no provider of its own. Run those runners on hosts that nobody else administers.</li>
+<li>Never run a runner in a Docker daemon that CI jobs can reach. The <a href="https://github.com/sakuga-software/kento/blob/main/apps/runner/README.md">runner guide</a> gives the isolated <code>docker run</code>.</li>
+</ul>
+
+<h2 id="gaps">Not there yet</h2>
+<ul>
+<li>The runner images are built by the release workflow from the tagged commit. They are not signed, and no SBOM ships with them. Build your own image from a tag if you need one.</li>
+<li>Sign-in goes through GitHub only. There is no SAML or OIDC sign-in against your own identity provider.</li>
+<li>The <a href="https://github.com/sakuga-software/kento/blob/main/docs/threat-model.md">threat model</a> lists its known gaps.</li>
+</ul>
+
+<h2 id="report">Report a vulnerability</h2>
+<p>Use GitHub's private vulnerability reporting, in the Security tab of the repository, never a public issue. We aim to acknowledge a report within 5 working days. Test only on an instance you run yourself. <a href="https://github.com/sakuga-software/kento/blob/main/SECURITY.md">SECURITY.md</a> has the details.</p>
+
+<div class="next">
+<a href="/docs/benchmark/">Next: how we test prompt changes →</a>
+</div>
