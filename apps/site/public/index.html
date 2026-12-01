@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kentō, AI code review you host yourself</title>
+<meta name="description" content="Kentō reviews your GitHub pull requests on your own runners, with your own model key. When you reject a finding, it stays rejected on the next push. Open source, AGPL-3.0.">
+<link rel="canonical" href="https://kento-review.com/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f3f2ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151413" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kento-review.com/">
+<meta property="og:title" content="Kentō, AI code review you host yourself">
+<meta property="og:description" content="Reviews your GitHub pull requests on your own runners, with your own model key. It remembers what you rejected.">
+<meta property="og:image" content="https://kento-review.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/seal.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Archivo;font-style:normal;font-display:swap;font-weight:100 900;src:url(/fonts/archivo-latin-wght-normal.woff2) format("woff2-variations");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Archivo;font-style:normal;font-display:swap;font-weight:100 900;src:url(/fonts/archivo-latin-ext-wght-normal.woff2) format("woff2-variations");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-display:swap;font-weight:100 800;src:url(/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2-variations")}
+:root{--paper:#f3f2ee;--sheet:#fff;--ink:#1b1a18;--ink-muted:#5c5953;--seal:#d23a1f;--ai:#2b5592;--ai-soft:#e3eaf6;--focus-ring:0 0 0 2px #f3f2ee,0 0 0 4px #2b5592;--font-sans:Archivo,system-ui,sans-serif;--font-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;--hair:color-mix(in srgb,var(--ink) 10%,transparent);--fill:color-mix(in srgb,var(--ink) 4%,transparent);--art:#ece8df;--photo-filter:none;
+--gh-bg:#fff;--gh-fg:#1f2328;--gh-muted:#59636e;--gh-border:#d1d9e0;--gh-subtle:#f6f8fa;--gh-add:#dafbe1;--gh-addnum:#aceebb;--gh-link:#0969da;--gh-red:#d1242f;--gh-code:rgba(129,139,152,.12)}
+@media (prefers-color-scheme:dark){:root{--paper:#151413;--sheet:#1e1c1a;--ink:#edebe6;--ink-muted:#a9a59d;--ai:#8db0ee;--ai-soft:#17233a;--focus-ring:0 0 0 2px #151413,0 0 0 4px #8db0ee;--art:#24211e;--photo-filter:brightness(.72) saturate(.9);
+--gh-bg:#0d1117;--gh-fg:#f0f6fc;--gh-muted:#9198a1;--gh-border:#3d444d;--gh-subtle:#151b23;--gh-add:rgba(46,160,67,.15);--gh-addnum:rgba(63,185,80,.3);--gh-link:#4493f8;--gh-red:#f85149;--gh-code:rgba(101,108,118,.2)}}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--font-sans);font-size:17px;line-height:28px;-webkit-font-smoothing:antialiased}
+::selection{background:var(--ai-soft);color:var(--ink)}
+a{color:inherit;text-underline-offset:3px;text-decoration-thickness:1px}
+a:focus-visible{outline:none;box-shadow:var(--focus-ring);border-radius:4px}
+.skip{position:absolute;left:16px;top:-48px;padding:8px 14px;background:var(--ink);color:var(--paper);border-radius:9999px;font-size:14px;z-index:10}
+.skip:focus{top:12px}
+.wrap{max-width:1248px;margin:0 auto;padding:0 48px}
+.muted{color:var(--ink-muted)}
+.num{font-variant-numeric:tabular-nums}
+.code{font-family:var(--font-mono);font-size:14px;line-height:22px}
+.nolink{text-decoration:none}
+.nolink:hover{text-decoration:underline}
+.pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 22px;border-radius:9999px;font-size:15px;line-height:20px;font-weight:500;text-decoration:none;white-space:nowrap}
+.pill:focus-visible{border-radius:9999px}
+.pill.primary{background:var(--ink);color:var(--paper)}
+.pill.primary:hover{background:color-mix(in srgb,var(--ink) 86%,var(--paper))}
+.pill.sm{height:34px;padding:0 16px;font-size:14px}
+.h1{margin:0;font-size:56px;line-height:60px;font-weight:600;letter-spacing:-0.025em;text-wrap:balance}
+.h2{margin:0;font-size:32px;line-height:38px;font-weight:600;letter-spacing:-0.018em;text-wrap:balance}
+.h3{margin:0;font-size:17px;line-height:26px;font-weight:600}
+.lede{margin:28px 0 0;max-width:680px;font-size:22px;line-height:32px;letter-spacing:-0.005em}
+.small{font-size:15px;line-height:24px}
+.cap{font-size:13px;line-height:20px;color:var(--ink-muted)}
+.sec{padding-top:128px}
+.grid2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:64px;align-items:start}
+.stack>*{margin:0}
+.stack>*+*{margin-top:16px}
+.tbl-wrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:15px;line-height:24px}
+.tbl th,.tbl td{text-align:left;padding:13px 16px 13px 0;border-bottom:1px solid var(--hair);vertical-align:top}
+.tbl thead th{font-size:13px;line-height:20px;font-weight:500;color:var(--ink-muted)}
+.tbl tbody th{font-weight:500}
+.tbl .r{text-align:right}
+.panel{background:var(--fill);border-radius:4px}
+ul.plain{margin:0;padding:0;list-style:none;border-bottom:1px solid var(--hair)}
+ul.plain li{padding:14px 0;border-top:1px solid var(--hair)}
+ul.plain p{margin:4px 0 0}
+
+.nav{height:72px;display:flex;align-items:center;gap:40px}
+.nav-links{display:flex;gap:28px;flex:1 1 auto;font-size:15px;line-height:20px}
+.logo{display:block;height:26px;width:auto;color:var(--ink)}
+.foot .logo{height:20px}
+
+.hero{padding-top:112px}
+.hero-copy{max-width:860px}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin-top:40px}
+.hero figure{margin:72px 0 0}
+.art{position:relative;height:760px;border-radius:4px;overflow:hidden;background:var(--art)}
+.art .photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:var(--photo-filter)}
+.art .seal{position:absolute;left:62%;top:55%;width:148px;height:148px;transform:rotate(-7deg);mix-blend-mode:multiply;opacity:.9}
+.art .thread{position:absolute;left:56px;top:56px;width:640px;border-radius:6px;box-shadow:0 28px 70px rgba(27,26,24,.16),0 12px 28px rgba(27,26,24,.10),0 0 0 1px rgba(27,26,24,.08)}
+
+.gh{background:var(--gh-bg);color:var(--gh-fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;font-size:14px;line-height:21px;overflow:hidden}
+.gh code,.gh .m{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:12px}
+.gh code{background:var(--gh-code);border-radius:6px;padding:1px 5px}
+.gh-file{display:flex;align-items:center;gap:10px;padding:9px 14px;background:var(--gh-subtle);border-bottom:1px solid var(--gh-border)}
+.gh-pill{border:1px solid var(--gh-border);border-radius:9999px;padding:0 8px;font-size:12px;line-height:20px;color:var(--gh-muted)}
+.gh-diff{border-bottom:1px solid var(--gh-border);overflow-x:auto}
+.gh-row{display:grid;grid-template-columns:44px 18px 1fr;min-width:max-content;background:var(--gh-add);font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:12px;line-height:20px;white-space:pre}
+.gh-row span:first-child{background:var(--gh-addnum);text-align:right;padding-right:8px;color:var(--gh-muted)}
+.gh-c{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:14px 16px 4px}
+.gh-c:last-child{padding-bottom:16px}
+.gh-av{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;overflow:hidden}
+.gh-av img{width:22px;height:22px;display:block}
+.gh-av.p{border-radius:50%;background:#bf8700;color:#fff;font-size:12px;font-weight:600}
+.gh-who{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--gh-muted)}
+.gh-who b{color:var(--gh-fg);font-weight:600}
+.gh-bot{border:1px solid var(--gh-border);border-radius:9999px;padding:0 6px;font-size:11px;line-height:17px}
+.gh-body p{margin:8px 0 0}
+.gh-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-weight:600}
+.gh-p1{border:1px solid var(--gh-red);color:var(--gh-red);border-radius:5px;padding:0 5px;font-size:12px;line-height:18px;font-weight:600}
+.gh-id{background:var(--gh-code);border-radius:6px;padding:0 6px;color:var(--gh-muted);font-weight:400}
+.gh-foot{margin-top:10px;font-size:12px;color:var(--gh-muted)}
+.gh .lk{color:var(--gh-link)}
+
+.figures{margin-top:72px;padding:48px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px}
+.figure-n{font-size:48px;line-height:52px;font-weight:600;letter-spacing:-0.02em}
+.figures p{margin:8px 0 0}
+.figures .cap{grid-column:1/-1;margin:0;max-width:820px}
+
+.flow{padding:40px;display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,.8fr);align-items:center}
+.box{border-radius:4px;padding:24px;box-shadow:inset 0 0 0 1px var(--hair)}
+.box.solid{background:var(--sheet)}
+.box .cap{margin-bottom:6px}
+.box p{margin:6px 0 0}
+.flow svg{display:block;margin:0 auto}
+pre.code{margin:0;padding:20px 24px;white-space:pre-wrap}
+
+.close{padding:128px 48px 112px}
+.close-row{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:32px;padding-top:48px;border-top:1px solid var(--hair)}
+.close-row p{margin:12px 0 0}
+.close-links{display:flex;flex-wrap:wrap;align-items:center;gap:16px 24px}
+.foot{box-shadow:inset 0 1px 0 var(--hair)}
+.foot .wrap{padding-top:32px;padding-bottom:40px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center}
+.foot .cap:first-of-type{flex:1 1 auto}
+
+@media (max-width:1100px){
+  .art .thread{width:min(640px,calc(100% - 112px))}
+  .art .seal{left:auto;right:56px;top:auto;bottom:56px}
+}
+@media (max-width:900px){
+  .wrap{padding:0 24px}
+  .nav{gap:24px}
+  .nav-links{display:none}
+  .nav .gh-link{margin-left:auto}
+  .hero{padding-top:56px}
+  .h1{font-size:40px;line-height:44px;letter-spacing:-0.02em}
+  .lede{font-size:19px;line-height:29px;margin-top:20px}
+  .actions{margin-top:28px}
+  .hero figure{margin-top:48px}
+  .art{height:auto;padding:16px 12px 112px}
+  .art .thread{position:relative;left:auto;top:auto;width:100%}
+  .art .seal{width:88px;height:88px;right:20px;bottom:16px}
+  .sec{padding-top:88px}
+  .grid2{grid-template-columns:minmax(0,1fr);gap:32px}
+  .h2{font-size:26px;line-height:32px}
+  .figures{margin-top:40px;padding:28px 24px;grid-template-columns:minmax(0,1fr);gap:28px}
+  .figure-n{font-size:40px;line-height:44px}
+  .flow{padding:20px;grid-template-columns:minmax(0,1fr);gap:8px}
+  .flow svg{transform:rotate(90deg);margin:8px auto}
+  .close{padding:88px 24px 72px}
+}
+@media (max-width:480px){
+  .gh{font-size:13px;line-height:20px}
+  .gh-row{grid-template-columns:34px 14px 1fr;font-size:11px}
+  .gh-c{padding:12px 12px 4px}
+  .nav .pill{display:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="logo" viewBox="0 0 398.95 100">
+<rect fill="#d23a1f" width="100" height="100" rx="8" />
+<rect x="5.5" y="5.5" width="89" height="89" rx="4" fill="none" stroke="#ffffff" stroke-width="2.5" />
+<g fill="#ffffff">
+<path transform="translate(28.4355 46.636) scale(0.043)" d="M391 79Q372 16 332 -37Q503 -72 563 -169H403V-361Q384 -344 365.0 -325.0Q346 -306 333 -291Q316 -308 295 -335V74H161V-231Q141 -192 120 -160Q98 -177 63.5 -196.0Q29 -215 1 -227Q33 -269 64.0 -326.5Q95 -384 119.0 -445.0Q143 -506 153 -555H45V-682H161V-834H295V-682H390V-632Q433 -664 473.0 -703.0Q513 -742 544.5 -781.5Q576 -821 594 -852L709 -835Q740 -793 789.5 -749.0Q839 -705 895.5 -666.5Q952 -628 1002 -604Q985 -592 967.0 -571.0Q949 -550 933.5 -527.5Q918 -505 908 -487Q871 -507 830 -539V-509H723V-470H915V-169H764Q813 -124 877.5 -89.5Q942 -55 999 -38Q972 -13 950.5 18.0Q929 49 915 75Q848 52 783.5 8.5Q719 -35 672 -90Q594 32 391 79ZM403 -417V-470H594V-509H482V-536Q463 -519 443.0 -504.0Q423 -489 404 -477Q394 -494 377.0 -515.0Q360 -536 343 -555H295V-535Q318 -507 347.5 -475.0Q377 -443 403 -417ZM577 -624H731Q708 -647 687.5 -669.5Q667 -692 651 -714Q638 -694 619.0 -671.0Q600 -648 577 -624ZM534 -282H594V-358H534ZM723 -282H783V-358H723Z" />
+<path transform="translate(28.414 86.862) scale(0.043)" d="M625 72Q624 52 619.0 23.5Q614 -5 607.5 -32.5Q601 -60 593 -77H674Q695 -77 704.5 -83.0Q714 -89 714 -110V-491H447V-561H48V-671H458V-618H714V-834H859V-618H956V-491H859V-46Q859 17 822.5 44.5Q786 72 712 72ZM85 63V-239H427V63ZM97 -703V-817H415V-703ZM96 -274V-385H415V-274ZM96 -417V-528H415V-417ZM571 -184Q549 -231 512.5 -285.0Q476 -339 441 -379L547 -454Q571 -429 597.0 -396.0Q623 -363 646.0 -328.0Q669 -293 685 -262Q659 -249 626.5 -226.5Q594 -204 571 -184ZM215 -48H296V-128H215Z" />
+</g>
+<g fill="currentColor">
+<path transform="translate(117.4789 78) scale(0.0815)" d="M80 0V-687H271V-368L594 -687H834L548 -405L840 0H607L411 -283L271 -163V0Z" />
+<path transform="translate(187.6623 78) scale(0.0815)" d="M359 12Q260 12 188.5 -17.5Q117 -47 78.5 -108.0Q40 -169 40 -264Q40 -357 78.0 -418.0Q116 -479 186.0 -509.0Q256 -539 352 -539Q450 -539 519.0 -510.0Q588 -481 624.0 -421.0Q660 -361 660 -268V-229H219Q221 -187 236.5 -159.0Q252 -131 283.0 -117.0Q314 -103 360 -103Q386 -103 408.0 -109.0Q430 -115 447.0 -126.0Q464 -137 473.5 -152.0Q483 -167 484 -187H658Q658 -140 637.0 -103.0Q616 -66 576.5 -40.5Q537 -15 482.0 -1.5Q427 12 359 12ZM220 -323H477Q477 -348 468.5 -366.5Q460 -385 444.0 -398.0Q428 -411 406.0 -417.5Q384 -424 358 -424Q316 -424 287.0 -412.0Q258 -400 241.5 -377.5Q225 -355 220 -323Z" />
+<path transform="translate(244.722 78) scale(0.0815)" d="M64 0V-527H206L218 -446H226Q250 -478 281.5 -498.5Q313 -519 350.0 -529.0Q387 -539 426 -539Q493 -539 538.5 -516.5Q584 -494 607.5 -448.5Q631 -403 631 -333V0H456V-309Q456 -333 449.5 -351.5Q443 -370 431.0 -382.0Q419 -394 400.5 -400.0Q382 -406 359 -406Q325 -406 297.5 -391.0Q270 -376 254.0 -350.5Q238 -325 238 -292V0Z" />
+<path transform="translate(301.1295 78) scale(0.0815)" d="M288 12Q229 12 189.0 -3.5Q149 -19 129.0 -52.5Q109 -86 109 -141V-405H23V-527H115L150 -683H283V-527H408V-405H283V-178Q283 -145 296.5 -127.5Q310 -110 349 -110H408V-6Q395 -1 373.0 3.0Q351 7 328.0 9.5Q305 12 288 12Z" />
+<path transform="translate(337.2402 78) scale(0.0815)" d="M354 12Q257 12 186.5 -18.5Q116 -49 78.0 -110.0Q40 -171 40 -264Q40 -357 78.0 -418.0Q116 -479 186.5 -509.0Q257 -539 354 -539Q451 -539 521.5 -509.0Q592 -479 630.0 -418.0Q668 -357 668 -264Q668 -171 630.0 -110.0Q592 -49 521.5 -18.5Q451 12 354 12ZM354 -110Q400 -110 430.5 -127.0Q461 -144 475.5 -175.0Q490 -206 490 -249V-278Q490 -321 475.5 -352.5Q461 -384 430.5 -400.5Q400 -417 354 -417Q307 -417 277.0 -400.5Q247 -384 232.5 -352.5Q218 -321 218 -278V-249Q218 -206 232.5 -175.0Q247 -144 277.0 -127.0Q307 -110 354 -110ZM179 -609V-700H529V-609Z" />
+</g>
+</symbol>
+</svg>
+<a class="skip" href="#top">Skip to content</a>
+
+<header>
+<nav aria-label="Main" class="wrap nav">
+<a href="/" aria-label="Kentō, home" style="display:inline-flex"><svg class="logo" viewBox="0 0 398.95 100" width="104" height="26" aria-hidden="true"><use href="#logo"/></svg></a>
+<div class="nav-links">
+<a href="#findings" class="nolink">How it works</a>
+<a href="#cost" class="nolink">Cost</a>
+<a href="#network" class="nolink">Your network</a>
+<a href="#install" class="nolink">Install</a>
+</div>
+<a href="https://github.com/sakuga-software/kento" class="nolink gh-link" style="font-size:15px">GitHub</a>
+<a class="pill primary sm" href="https://github.com/sakuga-software/kento#run-it-yourself">Read the quickstart</a>
+</nav>
+</header>
+
+<main id="top">
+
+<section class="wrap hero">
+<div class="hero-copy">
+<h1 class="h1">AI code review you host yourself. <span class="muted">It remembers what you rejected.</span></h1>
+<p class="lede muted">Kentō reviews your GitHub pull requests on your own runners, with your own model key. When you reject a finding, it stays rejected on the next push.</p>
+<div class="actions">
+<a class="pill primary" href="#install">Install it on your server</a>
+<a href="https://github.com/sakuga-software/kento/pulls?q=is%3Apr" class="small nolink">See real reviews on our repository →</a>
+</div>
+</div>
+<figure>
+<div class="art">
+<img class="photo" src="/paper.jpg" srcset="/paper-1000.jpg 1000w, /paper.jpg 2000w" sizes="(max-width: 1248px) 100vw, 1152px" alt="" width="2000" height="1116" fetchpriority="high">
+<div class="thread gh" role="img" aria-label="Example of a Kentō review thread on GitHub. Kentō reports that a refund can be issued twice when the payment webhook is retried. The developer fixes it, and Kentō checks the fix and resolves the thread.">
+<div class="gh-file"><span class="m">src/billing/refunds.ts</span><span class="gh-pill">Resolved</span></div>
+<div class="gh-diff">
+<div class="gh-row"><span>41</span><span>+</span><span>  const existing = await refunds.find(charge.id)</span></div>
+<div class="gh-row"><span>42</span><span>+</span><span>  if (existing) return existing</span></div>
+<div class="gh-row"><span>43</span><span>+</span><span>  return refunds.insert({ chargeId: charge.id, amount })</span></div>
+</div>
+<div class="gh-c">
+<div class="gh-av"><img src="/seal.svg" alt=""></div>
+<div class="gh-body">
+<div class="gh-who"><b>kento-review</b><span class="gh-bot">bot</span><span>2 hours ago</span></div>
+<div class="gh-title"><span class="gh-p1">P1</span><span>A retried webhook can refund the same charge twice</span><span class="gh-id m">#a41c07</span></div>
+<p>The check at line 41 and the insert at line 43 run outside one transaction. When the payment provider retries the webhook, two workers can both find no refund and both insert one. The customer gets the money back twice.</p>
+<p><b>Fix:</b> add a unique constraint on <code>refunds.charge_id</code>, and return the existing refund when the insert conflicts.</p>
+<div class="gh-foot">Wrong finding? Reply <code>@kento-review reject &lt;cause&gt;</code> in this thread.</div>
+</div>
+</div>
+<div class="gh-c">
+<div class="gh-av p">DK</div>
+<div class="gh-body">
+<div class="gh-who"><b>dana-k</b><span>1 hour ago</span></div>
+<p>Good catch. Fixed in <span class="lk m">7be20d1</span>, with the constraint and a test that sends the webhook twice.</p>
+</div>
+</div>
+<div class="gh-c">
+<div class="gh-av"><img src="/seal.svg" alt=""></div>
+<div class="gh-body">
+<div class="gh-who"><b>kento-review</b><span class="gh-bot">bot</span><span>58 minutes ago</span></div>
+<p>Commit <span class="lk m">7be20d1</span> adds <code>unique (charge_id)</code> and catches the conflict in <code>issueRefund</code>, so a retried webhook gets the first refund back. Thread resolved.</p>
+</div>
+</div>
+</div>
+<img class="seal" src="/seal.svg" alt="" width="148" height="148">
+</div>
+<figcaption class="cap" style="margin-top:14px">An example thread. Kentō posts this format on your pull requests: the priority, how it fails, a fix, and how to reject it.</figcaption>
+</figure>
+</section>
+
+<section id="findings" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">Findings carry over from push to push</h2>
+<p class="muted">A prompt in a CI job starts from zero on each push. Kentō keeps every finding and its thread until the pull request closes.</p>
+</div>
+<ul class="plain">
+<li><h3 class="h3">It reads only what changed</h3><p class="small muted">After the first review, each push gets a review of the new commits. When the code under a finding changes, Kentō checks the fix and resolves its own thread.</p></li>
+<li><h3 class="h3">A rejection sticks</h3><p class="small muted">Reply <span class="code" style="font-size:13px">@kento-review reject</span> with a reason. Kentō stores it and does not raise the same defect on the same code again.</p></li>
+<li><h3 class="h3">Quiet when there is nothing to say</h3><p class="small muted">A second pass checks each candidate against the code before it is posted. Below 70 % confidence a finding is marked “to consider” and never blocks the merge.</p></li>
+</ul>
+</div>
+<div class="panel figures">
+<div><div class="figure-n num">4,303</div><p class="small muted">reviews on 1,224 pull requests, 25 repositories</p></div>
+<div><div class="figure-n num">2,150</div><p class="small muted">findings closed: fixed or rejected by someone</p></div>
+<div><div class="figure-n num">≤ 82 %</div><p class="small muted">of the closed findings were fixed</p></div>
+<p class="cap">Our own repositories, 29 Oct to 28 Nov 2026. A refactor that moves the flagged code also counts as a fix, so 82 % is a ceiling. The dashboard shows the same figure for each of your repositories, and no percentage under ten closed findings.</p>
+</div>
+</section>
+
+<section id="cost" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">What it costs</h2>
+<p class="muted">Kentō is free. You pay your model provider for each review, with your own key, and the costs screen shows every cent by day, repository and model.</p>
+<p class="muted">A team that opens 300 pull requests a month pays about $85 in model calls on the default tier. A monthly cap stops the queue before the bill goes over it.</p>
+</div>
+<div>
+<div class="tbl-wrap">
+<table class="tbl num">
+<thead><tr><th scope="col">Tier</th><th scope="col">Default model</th><th scope="col" class="r">Median review</th><th scope="col" class="r">p90</th><th scope="col" class="r">Reviews</th></tr></thead>
+<tbody>
+<tr><th scope="row">Lite</th><td>Claude Haiku 5.5</td><td class="r">$0.064</td><td class="r">$0.17</td><td class="r">89</td></tr>
+<tr><th scope="row">Balanced, the default</th><td>Claude Sonnet 5.5</td><td class="r">$0.081</td><td class="r">$0.19</td><td class="r">4,033</td></tr>
+<tr><th scope="row">Heavy</th><td>Claude Sonnet 5.5</td><td class="r">$0.32</td><td class="r">$0.51</td><td class="r">181</td></tr>
+</tbody>
+</table>
+</div>
+<p class="cap" style="margin:14px 0 0">Our 25 repositories, 29 Oct to 28 Nov 2026, Anthropic with prompt caching. Seat-based reviewers list $24 to $90 per developer a month (CodeRabbit), and Cursor Bugbot $1 to $1.50 per run, hosting included.</p>
+</div>
+</div>
+</section>
+
+<section id="network" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">What leaves your network</h2>
+<p class="muted">One request per pass, to the model provider you choose. It holds the diff, the code around it, the commit messages, your review rules, and the earlier threads of the pull request. With Ollama on your own network, nothing leaves it.</p>
+<p><a href="https://github.com/sakuga-software/kento/blob/main/docs/threat-model.md" class="small">Every call, with its token and its scope →</a></p>
+</div>
+<div class="stack">
+<div class="panel flow">
+<div class="box solid">
+<div class="cap">Your servers</div>
+<div class="h3">Kentō service, Postgres, runners</div>
+<p class="small muted">Takes the GitHub webhook, clones read-only, posts the review.</p>
+</div>
+<svg width="72" height="16" viewBox="0 0 72 16" aria-hidden="true"><path d="M8 8h52" stroke="currentColor" stroke-width="1.5"/><path d="M56 3l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+<div class="box">
+<div class="cap">You choose</div>
+<div class="h3">Model provider</div>
+<p class="small muted">Anthropic, OpenRouter, any OpenAI-compatible API, or Ollama.</p>
+</div>
+</div>
+<ul class="plain small">
+<li>No telemetry. The service never calls Sakuga Software.</li>
+<li>A runner gets a read-only token for one repository, valid one hour. It never runs the code of the pull request.</li>
+<li>The private key of your GitHub App stays in the service.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section id="install" class="wrap sec">
+<div class="grid2">
+<div class="stack">
+<h2 class="h2">Self-hosted, or hosted by us</h2>
+<p class="muted">Kentō is AGPL-3.0 with every feature in the open. One host with Docker, a domain with HTTPS and a GitHub organization you administer are enough to start.</p>
+<div class="panel" style="margin-top:24px">
+<pre class="code">git clone https://github.com/sakuga-software/kento
+cd kento &amp;&amp; cp .env.example .env
+docker compose up -d --build</pre>
+</div>
+<p class="cap" style="margin-top:10px">Fill <span class="code" style="font-size:12px">.env</span> with your GitHub App and your URL first. <a href="https://github.com/sakuga-software/kento#run-it-yourself">The quickstart</a> lists every field.</p>
+</div>
+<div>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col" style="width:30%"></th><th scope="col">Self-hosted</th><th scope="col">Hosted</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price</th><td>Free</td><td>On request</td></tr>
+<tr><th scope="row">Model key</th><td>Yours</td><td>Yours</td></tr>
+<tr><th scope="row">Where it runs</th><td>Your servers</td><td>Our servers in France (Scaleway), or your runners</td></tr>
+<tr><th scope="row">Upgrades</th><td>You pull a tagged release</td><td>We deploy each release</td></tr>
+<tr><th scope="row">Support</th><td>GitHub issues</td><td>By email, from the people who build it</td></tr>
+</tbody>
+</table>
+</div>
+<p class="small muted" style="margin:20px 0 0">If you only run Kentō on your own code, the AGPL asks nothing of you. If you change it and offer it as a service, you share your version with its users.</p>
+</div>
+</div>
+</section>
+
+<section class="wrap close">
+<div class="close-row">
+<div>
+<h2 class="h2">Start with one repository</h2>
+<p class="muted">The quickstart goes from an empty server to the first review on one of your pull requests.</p>
+</div>
+<div class="close-links">
+<a href="https://github.com/sakuga-software/kento/tree/main/eval" class="small nolink">How we test prompt changes</a>
+<a class="pill primary" href="https://github.com/sakuga-software/kento#run-it-yourself">Read the quickstart</a>
+</div>
+</div>
+</section>
+
+</main>
+
+<footer class="foot">
+<div class="wrap">
+<svg class="logo" viewBox="0 0 398.95 100" width="80" height="20" role="img" aria-label="Kentō"><use href="#logo"/></svg>
+<span class="cap">AGPL-3.0. Built by <a href="https://sakuga.dev" class="nolink">Sakuga Software</a> in Bordeaux.</span>
+<a href="https://github.com/sakuga-software/kento/blob/main/SECURITY.md" class="cap nolink">Security</a>
+<a href="https://github.com/sakuga-software/kento" class="cap nolink">GitHub</a>
+</div>
+</footer>
+</body>
+</html>
