@@ -1,3 +1,10 @@
+FROM node:26-alpine AS build
+WORKDIR /site
+COPY build.ts ./
+COPY src/ src/
+COPY public/ public/
+RUN node build.ts dist
+
 FROM nginx:1.29-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY public/ /usr/share/nginx/html/
+COPY --from=build /site/dist/ /usr/share/nginx/html/

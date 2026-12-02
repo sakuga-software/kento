@@ -1,0 +1,73 @@
+<!--
+title: Findings and the score · Kentō docs
+description: How to read a Kentō review: the parts of a finding, the P0 to P2 priorities, the 1 to 5 score, how a finding moves from push to merge, and how precision is counted.
+path: /docs/findings/
+section: docs
+-->
+<p class="crumb">Docs / Concepts</p>
+<h1>Findings and the score</h1>
+<p class="lede muted">A review is a score from 1 to 5 and a short list of findings. Each finding names a place in the code, how it fails, and how sure the review is.</p>
+
+<h2 id="parts">Parts of a finding</h2>
+<div class="tbl-wrap">
+<table class="tbl">
+<tbody>
+<tr><th scope="row" style="width:24%">Priority</th><td>How bad the failure is, from <code>P0</code> to <code>P2</code> (next section).</td></tr>
+<tr><th scope="row">Place</th><td>A file and a line of the head commit. A finding in code outside the diff that the change breaks, such as a caller, goes on that file.</td></tr>
+<tr><th scope="row">Scenario</th><td>Which input or state gives which wrong result.</td></tr>
+<tr><th scope="row">Confidence</th><td>How sure the review is, in percent. A <code>P0</code> or <code>P1</code> below 70 % is marked “to check” and does not block.</td></tr>
+<tr><th scope="row">Fix</th><td>The change to make, with a GitHub suggestion you can commit when it takes a few lines.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="priorities">Priorities</h2>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col">Priority</th><th scope="col">Meaning</th><th scope="col">On GitHub</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>P0</code></th><td>Data loss or corruption, a security hole, a crash on a main path</td><td>Inline comment, blocks from 70 % confidence</td></tr>
+<tr><th scope="row"><code>P1</code></th><td>A wrong result or status on a real path, a broken contract, a regression</td><td>Inline comment, blocks from 70 % confidence</td></tr>
+<tr><th scope="row"><code>P2</code></th><td>An unusual trigger or a cosmetic impact</td><td>In the block. Inline from 70 % confidence while the review has fewer than five inline comments</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="score">The score</h2>
+<p>The score says whether the pull request can merge as it is, from 1 to 5, with one sentence. It shows in the block of the description, in the label <code>review: N/5</code> and in the check. A blocking finding caps it at 2.</p>
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col">The review finds</th><th scope="col">GitHub event</th></tr></thead>
+<tbody>
+<tr><td>A <code>P0</code> or <code>P1</code> of 70 % confidence or more, on a changed line</td><td><code>REQUEST_CHANGES</code></td></tr>
+<tr><td>No such finding, a score of 4 or 5, and no deeper review recommended</td><td><code>APPROVE</code></td></tr>
+<tr><td>No such finding, and a score of 1 to 3 or a deeper review recommended</td><td><code>COMMENT</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>An approval gates nothing. It says that this review found nothing that blocks, not that the change is correct.</p>
+
+<h2 id="push-to-merge">From push to merge</h2>
+<p>On the next push, Kentō does not post again a finding that an open thread already carries. When the code under a finding changes and the finding does not come back, Kentō answers its thread and resolves it. It also dismisses the <code>REQUEST_CHANGES</code> of an earlier head.</p>
+<p>Each finding has a status:</p>
+<div class="tbl-wrap">
+<table class="tbl">
+<tbody>
+<tr><th scope="row" style="width:24%">Open</th><td>Posted, and still there in the last review.</td></tr>
+<tr><th scope="row">Fixed</th><td>The code at the finding changed, and the next review did not find it again.</td></tr>
+<tr><th scope="row">Dismissed</th><td>A person said it is wrong: a reply <code>@kento-review reject</code> with a reason, a 👎 on its comment, or <b>Mark dismissed</b> on the Findings screen. The next reviews read the reason and do not raise the same defect on the same code.</td></tr>
+<tr><th scope="row">Won't fix</th><td>Right, but not worth fixing here. Set from the Findings screen.</td></tr>
+<tr><th scope="row">Stale</th><td>The pull request closed with the finding still open, or two reviews in a row missed it after pushes moved its code.</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="precision">How precision is counted</h2>
+<p>Precision is the number of fixed findings divided by fixed plus dismissed, over the last 30 or 7 days. Open, won't fix and stale findings count on neither side, because nobody said whether they were right. The base always shows next to the percentage, and under ten closed findings there is no percentage.</p>
+<div class="note">
+<p>A refactor that rewrites the line also counts as a fix, so read precision as an upper bound. Compare your repositories with each other, not with another tool.</p>
+</div>
+
+<div class="next">
+<a href="/docs/security/">Next: what leaves your network →</a>
+</div>

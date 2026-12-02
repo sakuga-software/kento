@@ -1,0 +1,40 @@
+<!--
+title: Kentō vs Cursor Bugbot: a self-hosted alternative
+description: Kentō is an open-source, self-hosted alternative to Cursor Bugbot: AI review of GitHub pull requests with your own model key, at about $0.08 a review. A comparison of price, data and features.
+path: /compare/cursor-bugbot/
+section: compare
+-->
+<p class="crumb"><a href="/compare/" class="nolink">Compare</a> / Cursor Bugbot</p>
+<h1>Kentō and Cursor Bugbot</h1>
+<p class="lede muted">Both bill each review rather than each seat. Bugbot is a service of Cursor, and its pages do not say that it runs on your servers or with your model key. Kentō runs on your servers, with the model provider you choose. Bugbot's figures come from Cursor's own pages, read on 1 December 2026.</p>
+
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col"></th><th scope="col">Kentō</th><th scope="col">Cursor Bugbot</th></tr></thead>
+<tbody>
+<tr><th scope="row">Price</th><td>Free. Your model provider bills each review: $0.08 at the median in our setup</td><td>Usage-based. Cursor gives $1.00 to $1.50 for an average review</td></tr>
+<tr><th scope="row">Self-hosted</th><td>Yes, with one compose file</td><td>Not stated</td></tr>
+<tr><th scope="row">Model key</th><td>Yours: Anthropic, OpenRouter, an OpenAI-compatible API, or Ollama</td><td>Not stated</td></tr>
+<tr><th scope="row">Source code</th><td>AGPL-3.0, prompts included</td><td>Proprietary</td></tr>
+<tr><th scope="row">Git hosts</th><td>GitHub, GitHub Enterprise Server</td><td>GitHub, GitLab, Bitbucket, Azure DevOps</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Sources: <a href="https://cursor.com/bugbot">cursor.com/bugbot</a>, <a href="https://cursor.com/docs/bugbot">cursor.com/docs/bugbot</a>, <a href="https://cursor.com/blog/may-2026-bugbot-changes">cursor.com/blog/may-2026-bugbot-changes</a>.</p>
+
+<h2 id="cost">Cost per review</h2>
+<p>Our median review costs $0.08 at the balanced tier, with Claude Sonnet 5.5 and prompt caching, over 4,033 reviews. The 90th percentile is $0.19. The heavy tier, with Claude Opus 5.5, has a median of $0.32. You see each cent by day, repository and model on the costs screen.</p>
+
+<h2 id="data">Where the code goes</h2>
+<p>With Kentō, the diff goes from your runner to the provider you choose. With Ollama on your network, it does not leave it. <a href="/docs/security/">What leaves your network</a> lists each call.</p>
+
+<h2 id="choose">Which one to choose</h2>
+<ul>
+<li>Choose Kentō when the code must stay on your servers, or when you want to read and change the prompts.</li>
+<li>Choose Bugbot when your team already works in Cursor, or when your code is on another git host than GitHub.</li>
+</ul>
+
+<div class="next">
+<a href="/docs/quickstart/">Install Kentō →</a>
+<a href="/compare/" class="muted">All comparisons</a>
+</div>
