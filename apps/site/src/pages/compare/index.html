@@ -1,0 +1,39 @@
+<!--
+title: Kentō compared with CodeRabbit, Cursor Bugbot, GitHub Copilot, Greptile and PR-Agent
+description: How Kentō, the open-source self-hosted AI code reviewer, compares with CodeRabbit, Cursor Bugbot, GitHub Copilot code review, Greptile and PR-Agent on price, self-hosting, model keys and git hosts.
+path: /compare/
+section: compare
+-->
+<p class="crumb">Compare</p>
+<h1>Kentō and the other AI reviewers</h1>
+<p class="lede muted">Price, where it runs, whose model key it uses, and which git hosts it supports. The other tools' figures come from their own pages, read on 1 December 2026. Prices change, so follow the source before you decide.</p>
+
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col"></th><th scope="col">Price</th><th scope="col">Self-hosted</th><th scope="col">Your model key</th><th scope="col">Git hosts</th></tr></thead>
+<tbody>
+<tr><th scope="row">Kentō</th><td>Free (AGPL-3.0). You pay your model provider, $0.08 for a median review in our setup</td><td>Yes, every feature</td><td>Yes: Anthropic, OpenRouter, any OpenAI-compatible API, Ollama</td><td>GitHub, GitHub Enterprise Server</td></tr>
+<tr><th scope="row"><a href="/compare/coderabbit/">CodeRabbit</a></th><td>$24 to $72 per developer a month billed yearly, $30 to $90 monthly. Free on public repositories</td><td>Enterprise, from 500 seats</td><td>On the self-hosted plan. Not stated for the cloud service</td><td>GitHub, GitLab, Bitbucket, Azure DevOps</td></tr>
+<tr><th scope="row"><a href="/compare/cursor-bugbot/">Cursor Bugbot</a></th><td>Usage-based, $1.00 to $1.50 for an average review</td><td>Not stated</td><td>Not stated</td><td>GitHub, GitLab, Bitbucket, Azure DevOps</td></tr>
+<tr><th scope="row">GitHub Copilot code review</th><td>In Copilot Pro, Pro+, Max, Business and Enterprise ($10 to $100 a user a month). Each review uses AI credits</td><td>No</td><td>No</td><td>GitHub</td></tr>
+<tr><th scope="row">Greptile</th><td>$1 a credit, 1 to 10 credits a review. Free for one developer, 50 credits a month</td><td>Enterprise</td><td>On the self-hosted plan. Not stated for the cloud service</td><td>GitHub, GitLab, Bitbucket, Gitea, Perforce</td></tr>
+<tr><th scope="row"><a href="/compare/pr-agent/">PR-Agent</a></th><td>Free (MIT). You pay your model provider</td><td>Yes</td><td>Yes, any LiteLLM provider</td><td>GitHub, GitLab, Bitbucket, Azure DevOps, Gitea</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Sources: <a href="https://www.coderabbit.ai/pricing">coderabbit.ai/pricing</a>, <a href="https://docs.coderabbit.ai/self-hosted/overview">CodeRabbit self-hosted</a>, <a href="https://cursor.com/bugbot">cursor.com/bugbot</a>, <a href="https://cursor.com/docs/bugbot">Bugbot docs</a>, <a href="https://cursor.com/blog/may-2026-bugbot-changes">Bugbot pricing change</a>, <a href="https://docs.github.com/en/copilot/get-started/plans">Copilot plans</a>, <a href="https://docs.github.com/en/copilot/concepts/agents/code-review">Copilot code review</a>, <a href="https://www.greptile.com/pricing">greptile.com/pricing</a>, <a href="https://www.greptile.com/docs/self-hosting/deployment-options">Greptile self-hosting</a>, <a href="https://github.com/The-PR-Agent/pr-agent">PR-Agent</a>. Kentō's cost is the median of 4,033 reviews at the balanced tier on our repositories, 29 Oct to 28 Nov 2026.</p>
+
+<h2 id="when-kento">When Kentō fits</h2>
+<ul>
+<li>Your code must stay on servers you run, and you do not have 500 seats for an enterprise contract.</li>
+<li>You already pay for a model provider, or you run models on your own network with Ollama.</li>
+<li>You want to read and change the prompts, and to measure a change before you ship it.</li>
+<li>You want a rejected finding to stay rejected on the next push.</li>
+</ul>
+
+<h2 id="when-not">When another tool fits better</h2>
+<ul>
+<li>Your code is on GitLab, Bitbucket or Azure DevOps. Kentō supports GitHub only.</li>
+<li>You do not want to run a server. Kentō needs a host with Docker, a domain with HTTPS and a GitHub App of yours. We also run it for you, on request.</li>
+<li>You need a reviewer that runs the tests or explores the repository with tools. Kentō's model reads a pack of the change and the code around it, and has no tools.</li>
+</ul>

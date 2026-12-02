@@ -164,7 +164,7 @@ ${logo}</svg>
 ${nav(page)}
 
 <main id="top">
-${page.section === "docs" ? docsShell(page) : page.body}</main>
+${page.section === "docs" ? docsShell(page) : page.section === "compare" ? `<div class="wrap page">\n<article class="doc">\n${page.body}</article>\n</div>\n` : page.body}</main>
 
 ${footer}
 </body>

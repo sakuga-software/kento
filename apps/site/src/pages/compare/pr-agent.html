@@ -1,0 +1,36 @@
+<!--
+title: Kentō vs PR-Agent: two open-source AI reviewers
+description: Kentō and PR-Agent are both open-source AI reviewers that you host with your own model key. How they differ: a GitHub App with a service and a dashboard, findings tracked across pushes, and rejections that stick.
+path: /compare/pr-agent/
+section: compare
+-->
+<p class="crumb"><a href="/compare/" class="nolink">Compare</a> / PR-Agent</p>
+<h1>Kentō and PR-Agent</h1>
+<p class="lede muted">Both are open source, both run on your infrastructure, and both use your model key. PR-Agent is a toolbox that runs in CI or behind a webhook. Kentō is a service with a GitHub App, a database and screens. PR-Agent's facts come from its own repository and docs, read on 1 December 2026.</p>
+
+<div class="tbl-wrap">
+<table class="tbl">
+<thead><tr><th scope="col"></th><th scope="col">Kentō</th><th scope="col">PR-Agent</th></tr></thead>
+<tbody>
+<tr><th scope="row">License</th><td>AGPL-3.0</td><td>MIT</td></tr>
+<tr><th scope="row">How it runs</th><td>A web service with Postgres, and runners that call the model</td><td>A CLI, a GitHub Action, Docker or a webhook server</td></tr>
+<tr><th scope="row">Model providers</th><td>Anthropic, OpenRouter, any OpenAI-compatible API, Ollama</td><td>Any LiteLLM provider</td></tr>
+<tr><th scope="row">Git hosts</th><td>GitHub, GitHub Enterprise Server</td><td>GitHub, GitLab, Bitbucket, Azure DevOps, Gitea</td></tr>
+<tr><th scope="row">Findings across pushes</th><td>Each finding keeps its thread. Kentō resolves it when a fix settles it</td><td>Keeps findings across full runs. Incremental runs do not resolve the ones that disappear</td></tr>
+<tr><th scope="row">A rejected finding</th><td>Stays out of later reviews, with the reason you gave</td><td>Learning from feedback is not stated</td></tr>
+<tr><th scope="row">Screens</th><td>Dashboard, findings, costs by day and model, cost cap, runners</td><td>Not stated in its docs</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Sources: <a href="https://github.com/The-PR-Agent/pr-agent">github.com/The-PR-Agent/pr-agent</a>, <a href="https://docs.pr-agent.ai/commands/review/">docs.pr-agent.ai/commands/review</a>, <a href="https://docs.pr-agent.ai/usage-guide/changing_a_model/">docs.pr-agent.ai/usage-guide/changing_a_model</a>.</p>
+
+<h2 id="choose">Which one to choose</h2>
+<ul>
+<li>Choose PR-Agent for a light setup in CI with no server, or for a git host other than GitHub.</li>
+<li>Choose Kentō when you want a review that follows each finding until the pull request merges, a cost cap, and a record of which findings were right.</li>
+</ul>
+
+<div class="next">
+<a href="/docs/quickstart/">Install Kentō →</a>
+<a href="/compare/" class="muted">All comparisons</a>
+</div>
