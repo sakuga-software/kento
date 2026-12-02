@@ -1,18 +1,92 @@
-# Kentō
+<p align="center">
+  <a href="https://kento-review.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+      <img alt="Kentō" src="docs/images/logo-light.svg" width="240">
+    </picture>
+  </a>
+</p>
 
-Kentō reviews the pull requests of your GitHub repositories with a language model. On each push to
-an open pull request, a model reads the diff and the code around it, and answers with findings.
-Kentō posts them on GitHub as one review with inline comments, a block in the description, a score
-label and a check. A person asks for a stronger review, or for an answer to the open threads, with
-a comment.
+<p align="center"><b>AI code review for GitHub pull requests, on your own servers, with your own model key.</b><br>It follows each finding from push to merge, and a finding you reject stays rejected.</p>
 
-You run Kentō yourself: a web service, its Postgres database, and one or more runners that call the
-model provider of your choice (OpenRouter, Anthropic, a server with the OpenAI API, or Ollama). The
-screen knows the OpenAI API of [these providers](#providers).
+<p align="center">
+  <a href="https://kento-review.com">Website</a> ·
+  <a href="https://kento-review.com/docs/quickstart/">Quickstart</a> ·
+  <a href="https://kento-review.com/docs/">Docs</a> ·
+  <a href="https://kento-review.com/compare/">Compare</a> ·
+  <a href="https://github.com/sakuga-software/kento/pulls?q=is%3Apr+is%3Amerged">Real reviews on this repository</a>
+</p>
 
-License: [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). If you
-run a changed version of Kentō as a service, give its users the source of your version. The license
-does not give a right to the name Kentō or to its logo.
+<p align="center">
+  <a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/license-AGPL--3.0--only-d23a1f"></a>
+  <a href="https://github.com/sakuga-software/kento/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sakuga-software/kento?sort=semver&color=1b1a18"></a>
+  <a href="https://github.com/sakuga-software/kento/actions/workflows/test.yml"><img alt="Test" src="https://github.com/sakuga-software/kento/actions/workflows/test.yml/badge.svg"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/thread-fixed-dark.png">
+    <img alt="A Kentō review thread on pull request #55 of this repository. Kentō reports a P1: a finding title keeps a stale label. The author fixes it in a commit, and Kentō reads the fix on the next push, explains why it settles the finding, and resolves the thread." src="docs/images/thread-fixed-light.png" width="640">
+  </picture>
+  <br>
+  <sub>A real thread from <a href="https://github.com/sakuga-software/kento/pull/55">#55</a>. Kentō finds a P1, the author fixes it, and the next review checks the fix and resolves the thread.</sub>
+</p>
+
+## Why Kentō
+
+- **It runs where your code is.** A web service, its Postgres database, and runners on your machines.
+  The diff goes to the model provider you choose: Anthropic, OpenRouter, any server with the OpenAI
+  API, or Ollama on your own network. Kentō has no telemetry.
+- **You pay per review, not per seat.** Kentō is free. Your provider bills each review, $0.08 at the
+  median on our 25 repositories with Claude Sonnet 5.5, and a monthly cap stops the queue before the
+  bill goes over it.
+- **It remembers.** A prompt in a CI job starts from zero on each push. Kentō keeps each finding with
+  its thread, checks the fix when the code changes, and resolves the thread. Reply
+  `@kento-review reject <cause>` and the same defect stays out of later reviews.
+- **It says how often it was right.** For each repository, the screens count the findings that were
+  fixed and the ones that people rejected. We measure each change to the prompts on a
+  [bench](https://kento-review.com/docs/benchmark/) before it ships.
+- **Every feature is open source**, under the AGPL-3.0, prompts included.
+
+On our own repositories, from 29 October to 28 November 2026: 4,330 reviews on 1,224 pull requests,
+1,768 findings fixed before merge, and fewer than 1 in 5 findings rejected as wrong.
+
+## See it work
+
+Each review also writes a block at the end of the pull request description, with a score from 1 to 5
+and one sentence on whether the change can merge:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/block-dark.png">
+    <img alt="The Kentō block of a pull request description: confidence score 4 of 5, one sentence on whether it can merge, a summary, the number of reviews, the level, the model and the cost of the last review ($0.028)." src="docs/images/block-light.png" width="640">
+  </picture>
+</p>
+
+The service has screens for the team: what failed and why, the cost against the cap, the latest
+reviews, and the runners.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+    <img alt="The Kentō dashboard: a to-do list with a failed review and buttons to run it again at each level with its estimated cost, the daily cost alert and a runner without signal; the published reviews, failures, cost of the month, precision and job queue; and the latest reviews with their verdict, level, score, findings, cost and duration." src="docs/images/dashboard-light.png" width="800">
+  </picture>
+  <br>
+  <sub>The dashboard, rendered from the components of the app with sample data.</sub>
+</p>
+
+## Quickstart
+
+You need Docker, a domain with HTTPS, a GitHub App of your own and a model key:
+
+```sh
+git clone https://github.com/sakuga-software/kento
+cd kento && cp .env.example .env   # fill in your GitHub App and your URL
+docker compose up -d --build
+```
+
+The [quickstart](https://kento-review.com/docs/quickstart/) goes from an empty host to the first
+review, and [Run it yourself](#run-it-yourself) below gives every step.
 
 ## How it works
 
@@ -263,55 +337,18 @@ pnpm test
 more commands (tests against Postgres, the screens in a browser):
 [apps/web/README.md](apps/web/README.md#develop).
 
-## CI
-
-The workflows are in `.github/workflows`: Test (the packages), Web (`apps/web`), Runner (the image of
-`apps/runner`), Secrets (gitleaks), CodeQL, Changesets (the changeset of each pull request, the pull
-request "chore: version packages" and the tag of a release) and Release (the runner image and the
-GitHub release of a tag `vX.Y.Z`).
-
-- **Where a job runs.** Each `runs-on` reads `github.event.repository.private`. While the repository
-  is private, the jobs run on our self-hosted runners, which cost no minutes. Once it is public, they
-  run on the runners of GitHub (`ubuntu-latest`), which are free for a public repository: a pull
-  request from a fork must not run its code on our machines. A pull request can change the workflow
-  it runs, so this choice protects nothing by itself: the runner group of our runners must also
-  refuse public repositories.
-- **No dependency passes from a pull request to `main`.** On a self-hosted runner,
-  `.github/actions/setup-pnpm` removes all the files that an earlier job left, `node_modules` too.
-  pnpm itself, its npm cache and the pnpm store of a job are in the temporary directory of the job,
-  which the runner deletes after the job.
-  The packages come from the cache of `pnpm-lock.yaml`, and GitHub never restores the cache of a
-  pull request on `main`. The image builds keep their pnpm store in a BuildKit cache of the Docker
-  daemon: the pull requests use one apart (`PNPM_CACHE_ID=pnpm-store-pr`), and only the builds of
-  `main` use `pnpm-store`. A pull request can change these files, so this only prevents an accident: on a
-  self-hosted runner, the code of a pull request can still write where the runner user can write.
-  Only collaborators can open a pull request while the repository is private.
-- **Pinned versions.** Each action is pinned by the SHA of its commit, with its tag in a comment, and
-  each image of a job by its digest. Dependabot (`.github/dependabot.yml`) proposes the new versions
-  of the actions and of the npm packages. It does not update the images of the jobs, nor gitleaks
-  in `secrets.yml`: change those by hand.
-- **Least privilege.** The token of a workflow has no permission. Each job asks only for what it
-  needs (`contents: read`, `security-events: write` for CodeQL, and the release jobs of
-  `changesets.yml` and `release.yml` the writes that they make), and no checkout keeps the token in
-  `.git/config`.
-- **Secrets.** gitleaks scans the history of each commit with its default rules. `.gitleaks.toml`
-  lists the fake values of the tests that it must not report.
-- **Private names.** `.github/scripts/check-names.sh` fails when a tracked file, binary files
-  included, or a tracked path holds a name of a list: a private repository, an internal host, a
-  person. A name of 6 characters or more matches anywhere; a shorter one only as a whole word. The
-  list is the secret `PRIVATE_NAMES` of the environment `names-check`, one name per line, and never
-  in the repository. Only `main` can use that environment, so the code of a pull request never runs
-  with the list: the check runs on each push to `main` and fails when the secret is missing, and a
-  pull request runs only the test of the script. The log gives the path and the line of a match,
-  never the name. Fixtures, tests and examples use neutral names: `octocat`, `alice` or `bob` for a
-  login, `example-org/example-repo` for a repository, `runner-1` or `example.com` for a host.
-- **CodeQL.** Code scanning of a private repository needs paid GitHub Code Security, so the CodeQL
-  job runs only once the repository is public. `codeql.yml` is the advanced setup of code scanning:
-  keep the default setup off, or GitHub refuses its results.
-
 ## Contributing, security, conduct
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the
+set-up, the changesets, the signed commits and the CI.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change.
 - [SECURITY.md](SECURITY.md): how to report a vulnerability. Never in a public issue.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): the Contributor Covenant 2.1.
 - [apps/web/CHANGELOG.md](apps/web/CHANGELOG.md): what each release changed.
+
+## License
+
+License: [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). If you
+run a changed version of Kentō as a service, give its users the source of your version. The license
+does not give a right to the name Kentō or to its logo.

@@ -1,7 +1,7 @@
-# The bench of Sakuga Review
+# The bench of Kentō
 
-The bench that chose the model of [`review/`](../review/). Run it again before you change the model
-or the prompt, and when a new model comes out.
+The bench that chose the models of the review ([`packages/engine/`](../packages/engine/)). Run it
+again before you change a model or the prompt, and when a new model comes out.
 
 [`martian/`](martian/) runs the same cases with the TypeScript pull requests of the Martian Code
 Review Bench and its judge, and gives the latest comparison of models.
