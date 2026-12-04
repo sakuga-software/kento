@@ -489,6 +489,7 @@ export type RescoreJobResult =
  * job scores the last review of Kentō at `headSha` again. No job when:
  *
  * - the repository is not served, or the last review of Kentō on the pull request is of another head;
+ * - the config of the repository, or of its org, turns the rescore off (KNT-213);
  * - a review job of the pull request is queued or running: it computes the score again;
  * - the cost limit of the org is reached.
  *
@@ -508,6 +509,8 @@ export function enqueueRescoreJob(db: Db, input: { githubRepoId: number; prNumbe
       .for('update', { of: repos })
     if (!row || !row.repo.enabled || row.suspendedAt !== null) return { outcome: 'skipped', reason: 'repository is not served' }
     let { repo, org } = row
+    let resolved = resolveConfig(readOverrides(org.config), readOverrides(repo.config), repo.defaultLevel)
+    if (!resolved.rescore.value) return { outcome: 'skipped', reason: `rescore is off for the ${resolved.rescore.source === 'repo' ? 'repository' : 'org'}` }
 
     let [last] = await tx
       .select({ id: reviews.id, headSha: reviews.headSha, baseRef: jobs.baseRef })
@@ -534,7 +537,6 @@ export function enqueueRescoreJob(db: Db, input: { githubRepoId: number; prNumbe
 
     if (await orgCapHit(tx, org)) return { outcome: 'skipped', reason: 'cost limit of the org is reached' }
 
-    let resolved = resolveConfig(readOverrides(org.config), readOverrides(repo.config), repo.defaultLevel)
     let [job] = await tx
       .insert(jobs)
       .values({

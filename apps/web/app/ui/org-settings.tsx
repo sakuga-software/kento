@@ -12,6 +12,7 @@ import { kentoDefaults, SERVICE_PROVIDER, type ConfigField, type LevelModels } f
 import { effectiveLevel, type EffectiveLevel } from '../repo-config/effective.ts'
 import type { ProviderOption } from '../repo-config/providers.ts'
 import { pageRoutes as routes } from '../routes.ts'
+import { RESCORE_CHOICES } from './config.tsx'
 import { Button, Choice, Input, Select, Textarea, buttonClass } from './controls.tsx'
 import { EffectiveLine } from './effective.tsx'
 import { FallbackProviderFields } from './fallback-provider.tsx'
@@ -22,10 +23,10 @@ import { AlertIcon, CheckIcon } from './icons.tsx'
 import { appStatusReason, deliveryReason, reasonSentence, TechDetails } from './reasons.tsx'
 
 /** The forms of the section, each one a `field` of `POST /settings/org`. */
-export const ORG_FIELDS = ['caps', 'trustedBots', 'level', 'models.lite', 'models.balanced', 'models.heavy'] as const
+export const ORG_FIELDS = ['caps', 'trustedBots', 'level', 'models.lite', 'models.balanced', 'models.heavy', 'rescore'] as const
 export type OrgField = (typeof ORG_FIELDS)[number]
 /** The defaults that "Back to the Kentō value" removes from the config of the org. */
-export const ORG_RESET_FIELDS = ['level', 'models.lite', 'models.balanced', 'models.heavy'] as const satisfies readonly ConfigField[]
+export const ORG_RESET_FIELDS = ['level', 'models.lite', 'models.balanced', 'models.heavy', 'rescore'] as const satisfies readonly ConfigField[]
 
 /** Where the page goes back after a form: the anchor of its section. */
 export function anchorOf(field: OrgField): string {
@@ -392,7 +393,69 @@ function DefaultsSection(handle: Handle<SectionProps>) {
             form={form?.field === `models.${key}` ? form : null}
           />
         ))}
+        <RescoreDefault
+          value={view.config.rescore ?? kento.rescore}
+          set={view.config.rescore !== undefined}
+          admin={admin}
+          csrf={csrf}
+          version={view.version}
+          form={form?.field === 'rescore' ? form : null}
+        />
       </section>
+    )
+  }
+}
+
+/** KNT-213. Whether a `reject` that dismisses a finding re-scores the last review, for the repos that do not set it. */
+function RescoreDefault(handle: Handle<{ value: boolean; set: boolean; admin: boolean; csrf: string; version: number; form: OrgForm | null }>) {
+  return () => {
+    let { value, set, admin, csrf, version, form } = handle.props
+    let current = value ? 'on' : 'off'
+    let selected = form?.values.rescore ?? current
+    let shown = RESCORE_CHOICES.find((c) => c.value === current)!
+    return (
+      <div class="org-default" id="org-rescore" tabIndex={-1}>
+        <div class="config-card-head">
+          <h3 class="org-default-title">Score after a reject</h3>
+          <OrgSource set={set} />
+        </div>
+        {admin ? (
+          <>
+            <form method="post" action={routes.orgSettingsSave.href()}>
+              <VersionFields csrf={csrf} version={version} field="rescore" />
+              <FormErrors errors={form?.errors ?? {}} />
+              <fieldset class="field" aria-describedby={form?.errors.rescore ? 'org-rescore-error' : undefined}>
+                <legend class="visually-hidden">Score after a reject</legend>
+                {RESCORE_CHOICES.map((choice) => (
+                  <Choice
+                    type="radio"
+                    name="rescore"
+                    value={choice.value}
+                    checked={choice.value === selected}
+                    autoFocus={form?.errors.rescore && choice.value === radioFocus(selected, ['on', 'off']) ? true : undefined}
+                    label={
+                      <>
+                        <strong>{choice.title}</strong>. {choice.text}
+                      </>
+                    }
+                  />
+                ))}
+                {form?.errors.rescore ? (
+                  <p class="field-error" id="org-rescore-error">
+                    {form.errors.rescore}
+                  </p>
+                ) : null}
+              </fieldset>
+              <Button type="submit">Save the score after a reject</Button>
+            </form>
+            {set ? <OrgReset csrf={csrf} version={version} field="rescore" label="the score after a reject" /> : null}
+          </>
+        ) : (
+          <p>
+            <strong>{shown.title}</strong>. {shown.text}
+          </p>
+        )}
+      </div>
     )
   }
 }
