@@ -557,6 +557,8 @@ async function rescoreJob(job: Extract<Job, { kind: 'rescore' }>, deps: JobDepen
     const bounded = boundedScore(job.rescore, answer);
     const keys = new Set(job.rescore.rejected.map((f) => f.key));
     const judged = new Map((answer.rejections ?? []).filter((r) => r && keys.has(r.id)).map((r) => [r.id, r]));
+    // A rejection without a verdict does not hold: the score does not rise for it.
+    for (const key of keys) if (!judged.has(key)) log('warn', 'job.rejection_without_verdict', { jobId: job.id, finding: key });
     return {
       level: job.level,
       head: job.pullRequest.headSha,

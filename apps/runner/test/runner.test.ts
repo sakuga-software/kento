@@ -652,6 +652,17 @@ test('KNT-212. a rescore job keeps the cap of 2 while a blocking finding stays o
   assert.equal(result.rescore.score, 2);
 });
 
+test('KNT-212. a rejection that the model does not judge does not hold, and the log names it', async () => {
+  const { api, results } = fakeApi();
+  const model = stubRescoreModel({ rejections: [], score: 5, sentence: 's' });
+  await runJob(rescoreJob(), deps(api, model.fetch, RUNNER_KEY));
+  const result = results[0]!;
+  assert.ok(result.outcome === 'rescored');
+  assert.equal(result.rescore.score, 2);
+  assert.deepEqual(result.rescore.rejections, []);
+  assert.match(logs.join('\n'), /"event":"job.rejection_without_verdict".*"finding":"0123456789ab"/);
+});
+
 test('a resolve job with no thread to answer clones nothing and calls no model', async () => {
   const { api, results } = fakeApi();
   const model = stubResolveModel();
