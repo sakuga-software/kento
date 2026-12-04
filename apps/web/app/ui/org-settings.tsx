@@ -12,7 +12,6 @@ import { kentoDefaults, SERVICE_PROVIDER, type ConfigField, type LevelModels } f
 import { effectiveLevel, type EffectiveLevel } from '../repo-config/effective.ts'
 import type { ProviderOption } from '../repo-config/providers.ts'
 import { pageRoutes as routes } from '../routes.ts'
-import { RESCORE_CHOICES } from './config.tsx'
 import { Button, Choice, Input, Select, Textarea, buttonClass } from './controls.tsx'
 import { EffectiveLine } from './effective.tsx'
 import { FallbackProviderFields } from './fallback-provider.tsx'
@@ -20,6 +19,7 @@ import { FormErrors, firstInvalid, focusIf, radioFocus } from './form-errors.tsx
 import { describedBy, FieldMessage, ResetForm, VersionFields, versionLine } from './form-fields.tsx'
 import { agoOrDate, moneyInput, plural, usd, when } from './format.ts'
 import { AlertIcon, CheckIcon } from './icons.tsx'
+import { RESCORE_CHOICES } from './rescore-choices.ts'
 import { appStatusReason, deliveryReason, reasonSentence, TechDetails } from './reasons.tsx'
 
 /** The forms of the section, each one a `field` of `POST /settings/org`. */

@@ -26,6 +26,7 @@ import { describedBy, FieldMessage, ResetForm, VersionFields, versionLine as sha
 import { moneyInput, usd, when } from './format.ts'
 import { AlertIcon, CheckIcon } from './icons.tsx'
 import { AssignmentTab, type AssignmentTabProps } from './assignment.tsx'
+import { RESCORE_CHOICES } from './rescore-choices.ts'
 import { RulesList, type RuleFormState, type RuleNotice } from './rules.tsx'
 import { Shell, type PageFrame } from './shell.tsx'
 
@@ -732,15 +733,6 @@ function RescoreCard(handle: Handle<{ rescore: Resolved<boolean>; ctx: FormConte
     )
   }
 }
-
-export const RESCORE_CHOICES = [
-  {
-    value: 'on',
-    title: 'Score again',
-    text: 'A runner reads the reason of a reject with a cheap model. If it holds, the score of the last review can go up.',
-  },
-  { value: 'off', title: 'Keep the score', text: 'A reject only dismisses the finding. The next review computes the score again.' },
-] as const
 
 /**
  * REV-19. "Rules": the rules of the repository, and a reminder of what else goes to the model with
