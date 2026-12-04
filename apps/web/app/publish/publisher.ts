@@ -9,7 +9,7 @@
 // A job that failed for good gets one comment on its pull request: `jobs.failure_noticed_at`.
 // A pull request whose job waits in the queue for too long gets one comment too (REV-52, queued.ts).
 import type { Icons } from '@kento-review/engine/render'
-import { UUID, type ResolvePayload, type ReviewPayload } from '@kento-review/protocol'
+import { UUID, type RescorePayload, type ResolvePayload, type ReviewPayload } from '@kento-review/protocol'
 import type postgres from 'postgres'
 
 import { DOCS_PATH } from '../commands/hint.ts'
@@ -23,6 +23,7 @@ import { claimRejectHint, createFindingsLedger, markFixedByResolve, releaseRejec
 import { sweepReactions } from '../findings/reactions.ts'
 import type { MintInstallationToken, TokenPermissions } from '../github/installation-token.ts'
 import { errorMessage, log } from '../log.ts'
+import { publishRescore, rescoredScore } from '../rescore/publish.ts'
 import { publishResolution, type ResolveHints } from '../resolve/publish.ts'
 import { pageRoutes } from '../routes.ts'
 import { ONLINE_SECONDS } from '../runner/admin.ts'
@@ -178,6 +179,21 @@ type PendingResolution = {
   commentId: string | number | null
   repoId: string
   jobConfig: unknown
+}
+
+/** KNT-212. A rescore that the publisher has just taken: its row is already marked published. */
+type PendingRescore = {
+  id: string
+  jobId: string
+  reviewId: string
+  repoId: string
+  prNumber: number
+  headSha: string
+  result: RescorePayload | string
+  fullName: string
+  githubRepoId: string | number
+  installationId: string | number
+  suspended: boolean
 }
 
 export interface Publisher {
@@ -465,6 +481,106 @@ export function createPublisher(deps: PublisherDependencies): Publisher {
   }
 
   /**
+   * KNT-212. Publishes the rescores, at most once each: the row is marked before anything is posted,
+   * as a resolution. A rescore changes the score of its review only while that review is the last one
+   * of Kentō on the pull request, its head is the head of the pull request, and no review job of the
+   * pull request waits or runs: that review computes the score again. The bounds of the engine apply
+   * again here, to the rows of this moment. No change, or a failure: nothing is posted.
+   */
+  async function publishRescores(connection: postgres.ReservedSql) {
+    let rows = await connection<PendingRescore[]>`
+      with taken as (
+        update rescores set published_at = now()
+        where id in (
+          select id from rescores
+          where published_at is null and created_at > now() - ${MAX_AGE}::interval
+          order by created_at
+          limit 20
+        )
+        returning id, job_id, review_id, repo_id, pr_number, head_sha, result
+      )
+      select taken.id, taken.job_id as "jobId", taken.review_id as "reviewId", taken.repo_id as "repoId",
+        taken.pr_number as "prNumber", taken.head_sha as "headSha", taken.result,
+        repos.full_name as "fullName", repos.github_repo_id as "githubRepoId",
+        installations.github_installation_id as "installationId", installations.suspended_at is not null as suspended
+      from taken
+      join repos on repos.id = taken.repo_id
+      join installations on installations.id = repos.installation_id`
+    for (let row of rows) {
+      let fields = { rescoreId: row.id, jobId: row.jobId, reviewId: row.reviewId, repo: row.fullName, pr: row.prNumber, head: row.headSha }
+      let skip = (reason: string) => log('info', 'rescore.publication_skipped', { ...fields, reason })
+      try {
+        if (row.suspended) {
+          skip('suspended')
+          continue
+        }
+        let [state] = await connection<{ last: string | null; reviewing: boolean }[]>`
+          select
+            (select id from reviews
+              where repo_id = ${row.repoId} and pr_number = ${row.prNumber} and github_review_id is not null
+              order by published_at desc nulls last, created_at desc
+              limit 1) as last,
+            exists (select 1 from jobs
+              where repo_id = ${row.repoId} and pr_number = ${row.prNumber} and kind = 'review' and state in ('queued', 'running')) as reviewing`
+        if (state?.last !== row.reviewId || state.reviewing) {
+          skip(state?.reviewing ? 'a review is queued or running' : 'a later review')
+          continue
+        }
+        let payload = jsonOf<RescorePayload>(row.result)
+        let score = await rescoredScore(connection, row.reviewId, payload)
+        if (!score) {
+          log('info', 'rescore.unchanged', { ...fields, from: payload.from, said: payload.score })
+          continue
+        }
+        let target = { installationId: Number(row.installationId), githubRepoId: Number(row.githubRepoId) }
+        let token = await deps.mintInstallationToken({ ...target, permissions: PUBLISH_PERMISSIONS })
+        let github = createGitHub({ apiUrl: deps.apiUrl, token: token.token, fetch: deps.fetch })
+        let pr: { state: string; head: { sha: string } } = await github.rest('GET', `/repos/${row.fullName}/pulls/${row.prNumber}`)
+        if (pr.state !== 'open' || pr.head.sha !== row.headSha) {
+          skip(pr.state !== 'open' ? 'closed' : 'superseded')
+          continue
+        }
+        // The score of the review first: the next copy (REV-89) and the next incremental review
+        // (REV-88) read it. `rescored_from` keeps the score of the first publication, for the measures.
+        let [changed] = await connection<{ id: string }[]>`
+          update reviews set rescored_from = coalesce(rescored_from, score), score = ${score.to},
+            result = jsonb_set(result, '{score}', to_jsonb(${score.to}::int))
+          where id = ${row.reviewId} and score = ${score.from}
+          returning id`
+        if (!changed) {
+          skip('the score of the review changed meanwhile')
+          continue
+        }
+        await connection`update rescores set applied = true where id = ${row.id}`
+        // The reply goes in the thread of the rejected finding whose cause holds, the last one dismissed.
+        let [thread] = await connection<{ commentId: string | number }[]>`
+          select github_comment_id as "commentId" from findings
+          where repo_id = ${row.repoId} and pr_number = ${row.prNumber} and key = any(${score.held}::text[])
+            and status = 'dismissed' and github_comment_id is not null
+          order by updated_at desc, id
+          limit 1`
+        let checks: GitHub | null = null
+        try {
+          let checkToken = await deps.mintInstallationToken({ ...target, permissions: CHECK_PERMISSIONS })
+          checks = createGitHub({ apiUrl: deps.apiUrl, token: checkToken.token, fetch: deps.fetch })
+        } catch (error) {
+          log('warn', 'rescore.check_token_refused', { ...fields, error: errorMessage(error) })
+        }
+        let failed = await publishRescore(
+          github,
+          checks,
+          { fullName: row.fullName, pr: row.prNumber, head: row.headSha, webUrl, threadCommentId: thread ? Number(thread.commentId) : null, rescoreId: row.id },
+          { from: score.from, to: score.to, sentence: payload.sentence },
+          (event, extra) => log('warn', event, { ...fields, ...extra }),
+        )
+        log('info', 'rescore.published', { ...fields, from: score.from, to: score.to, held: score.held.length, failed, costUsd: payload.costUsd })
+      } catch (error) {
+        log('error', 'rescore.publication_failed', { ...fields, error: errorMessage(error).slice(0, 500) })
+      }
+    }
+  }
+
+  /**
    * 😕 on the comment of each command whose job ended without a review: failed after its last
    * attempt, or cancelled by a newer push, a close or the installation. Once per job.
    */
@@ -513,6 +629,8 @@ export function createPublisher(deps: PublisherDependencies): Publisher {
           join installations on installations.id = repos.installation_id
           where jobs.state = 'failed' and jobs.failure_noticed_at is null
             and jobs.finished_at > now() - ${MAX_AGE}::interval and installations.suspended_at is null
+            -- KNT-212. A failed rescore changes nothing and posts nothing.
+            and jobs.kind <> 'rescore'
           order by jobs.finished_at
           limit 20
         )
@@ -678,6 +796,7 @@ export function createPublisher(deps: PublisherDependencies): Publisher {
       where not exists (
         select 1 from jobs
         where jobs.repo_id = qn.repo_id and jobs.pr_number = qn.pr_number and jobs.state = 'queued' and jobs.base_ref is not null
+          and jobs.kind <> 'rescore'
           and coalesce(jobs.not_before, jobs.created_at) < now() - ${`${QUEUE_STALL_MINUTES} minutes`}::interval
           and coalesce(jobs.not_before, jobs.created_at) > now() - ${QUEUE_NOTICE_MAX_AGE}::interval
       ) or installations.suspended_at is not null
@@ -722,6 +841,8 @@ export function createPublisher(deps: PublisherDependencies): Publisher {
           and coalesce(jobs.not_before, jobs.created_at) < now() - ${`${QUEUE_STALL_MINUTES} minutes`}::interval
           and coalesce(jobs.not_before, jobs.created_at) > now() - ${QUEUE_NOTICE_MAX_AGE}::interval
           and installations.suspended_at is null
+          -- KNT-212. A rescore expires before it waits this long, and posts nothing.
+          and jobs.kind <> 'rescore'
       )
       select w.repo_id as "repoId", w.pr_number as "prNumber", w.kind, w.level, w.head_sha as "headSha",
         w.since as "waitingSince", w.count,
@@ -838,6 +959,11 @@ export function createPublisher(deps: PublisherDependencies): Publisher {
           await publishResolutions(connection)
         } catch (error) {
           log('error', 'resolve.publisher_failed', { error: errorMessage(error) })
+        }
+        try {
+          await publishRescores(connection)
+        } catch (error) {
+          log('error', 'rescore.publisher_failed', { error: errorMessage(error) })
         }
         try {
           await answerEndedCommands(connection)

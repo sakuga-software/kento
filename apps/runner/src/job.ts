@@ -3,14 +3,18 @@
 import { mkdir } from 'node:fs/promises';
 import {
   askJson,
+  boundedScore,
   fileChangedSince,
   mergeBase,
   ProviderError,
   providerLevelConfig,
   usageLimited,
   type LevelConfig,
+  RESCORE_SCHEMA,
+  rescorePack,
   RESOLVE_SCHEMA,
   resolvePack,
+  type RescoreAnswer,
   reviewUnlessUnchanged,
   type OpenThread,
   type ReviewResult,
@@ -23,6 +27,7 @@ import {
   type CostSource,
   type Job,
   type ProviderKind,
+  type RescorePayload,
   type ResolvePayload,
   type ResolveThread,
   type ResultRequest,
@@ -108,6 +113,8 @@ export async function runJob(job: Job, deps: JobDependencies): Promise<JobOutcom
   try {
     if (job.kind === 'resolve') {
       result = { outcome: 'resolved', attempt: job.attempt, resolve: await resolveJob(job, deps, signal) };
+    } else if (job.kind === 'rescore') {
+      result = { outcome: 'rescored', attempt: job.attempt, rescore: await rescoreJob(job, deps, signal) };
     } else {
       const reviewed = await reviewJob(job, deps, signal);
       result =
@@ -174,9 +181,11 @@ export async function runJob(job: Job, deps: JobDependencies): Promise<JobOutcom
           }
         : result.outcome === 'resolved'
           ? { threads: result.resolve.threads.length, model: result.resolve.model, costUsd: result.resolve.costUsd }
-          : result.outcome === 'unchanged'
-            ? { of: result.unchanged.of, diffHash: result.unchanged.diffHash, costUsd: 0 }
-            : { reason: result.reason }),
+          : result.outcome === 'rescored'
+            ? { from: result.rescore.from, score: result.rescore.score, model: result.rescore.model, costUsd: result.rescore.costUsd }
+            : result.outcome === 'unchanged'
+              ? { of: result.unchanged.of, diffHash: result.unchanged.diffHash, costUsd: 0 }
+              : { reason: result.reason }),
     });
     return result.outcome === 'failed' ? 'failed' : 'done';
   } finally {
@@ -524,6 +533,50 @@ async function resolveJob(job: Extract<Job, { kind: 'resolve' }>, deps: JobDepen
   });
 }
 
+/**
+ * KNT-212. The score of the last review again, after a person rejected some of its findings: the pack
+ * of the rejected findings with their code at the head, one model call, and the bounds of the engine.
+ * The service applies the same bounds before it publishes the score.
+ */
+async function rescoreJob(job: Extract<Job, { kind: 'rescore' }>, deps: JobDependencies, signal: AbortSignal): Promise<RescorePayload> {
+  return withCheckout(job, deps, signal, async ({ checkout, model, fetch }) => {
+    const pack = rescorePack(checkout.repoDir, checkout.head, job.rescore);
+    const { answer, usage } = await askJson<RescoreAnswer>(
+      {
+        kind: model.kind,
+        apiKey: model.apiKey,
+        baseUrl: model.baseUrl,
+        fetch,
+        log: (message) => log('warn', 'job.model_attempt_failed', { jobId: job.id, error: message }),
+      },
+      model.config,
+      'rescore.md',
+      pack,
+      { name: 'rescore', schema: RESCORE_SCHEMA },
+    );
+    const bounded = boundedScore(job.rescore, answer);
+    const keys = new Set(job.rescore.rejected.map((f) => f.key));
+    const judged = new Map((answer.rejections ?? []).filter((r) => r && keys.has(r.id)).map((r) => [r.id, r]));
+    // A rejection without a verdict does not hold: the score does not rise for it.
+    for (const key of keys) if (!judged.has(key)) log('warn', 'job.rejection_without_verdict', { jobId: job.id, finding: key });
+    return {
+      level: job.level,
+      head: job.pullRequest.headSha,
+      model: usage.model ? cut(usage.model, 200) : 'unknown',
+      provider: usage.provider ?? null,
+      costUsd: typeof usage.cost === 'number' ? usage.cost : null,
+      ...(job.providers !== undefined ? { costSource: costSourceOf(usage.cost_source, usage.cost) } : {}),
+      promptTokens: usage.prompt_tokens ?? null,
+      completionTokens: usage.completion_tokens ?? null,
+      from: job.rescore.review.score,
+      score: bounded.score,
+      sentence: cut(answer.sentence, 1000),
+      rejections: [...judged.values()].map((r) => ({ key: r.id, holds: bounded.held.includes(r.id), why: cut(r.why, 1000) })),
+      ...(model.fellBack ? { fellBack: model.fellBack } : {}),
+    };
+  });
+}
+
 /** Where the cost comes from; an answer of OpenRouter without a cost is `unknown`. */
 function costSourceOf(source: CostSource | undefined, cost: number | undefined): CostSource {
   return source ?? (typeof cost === 'number' ? 'provider' : 'unknown');
@@ -573,6 +626,9 @@ export function payload(
     ...(withRefuted && result.refutedThreads.length ? { refutedThreads: [...new Set(result.refutedThreads)].slice(0, MAX_RESOLVE_THREADS) } : {}),
     // KNT-151. The service of this job accepted the claim of the feature `moved`, so it reads the key.
     ...(result.moved?.length ? { moved: result.moved.slice(0, 100).map((f) => sentFinding(f, withFollows, withSeen)) } : {}),
+    // KNT-212. The service of this job accepted the claim of the feature `raw-score`, so it reads the keys.
+    rawScore: result.rawScore,
+    scoreCap: result.scoreCap,
   };
 }
 

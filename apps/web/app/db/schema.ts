@@ -34,8 +34,11 @@ const updatedAt = () =>
 /** The level of a review, as in `@sakuga-review review [lite|balanced|heavy]`. */
 export const reviewLevel = pgEnum('review_level', ['lite', 'balanced', 'heavy'])
 
-/** What a job does: review a pull request, or resolve its review threads. */
-export const jobKind = pgEnum('job_kind', ['review', 'resolve'])
+/**
+ * What a job does: review a pull request, resolve its review threads, or (KNT-212) score its last
+ * review again after a `reject`.
+ */
+export const jobKind = pgEnum('job_kind', ['review', 'resolve', 'rescore'])
 
 /** The life of a job: queued → running → done | failed, or cancelled by a newer push. */
 export const jobState = pgEnum('job_state', ['queued', 'running', 'done', 'failed', 'cancelled'])
@@ -363,6 +366,8 @@ export const jobs = pgTable(
     levelSource: text('level_source'),
     /** REV-21. The assignment rule that chose the level, with `level_source` `rule`; null once it is removed. */
     assignmentRuleId: uuid('assignment_rule_id').references((): AnyPgColumn => assignmentRules.id, { onDelete: 'set null' }),
+    /** KNT-212. The review that a `rescore` job scores again. Null for the other kinds. */
+    reviewId: uuid('review_id').references((): AnyPgColumn => reviews.id, { onDelete: 'cascade' }),
     /**
      * REV-59. An admin hid this failure on the dashboard: it leaves the banner and the list "Recent
      * failures". The counts of the week keep it. Null: shown.
@@ -393,6 +398,8 @@ export const jobs = pgTable(
     check('jobs_level_source', sql`${table.levelSource} in ('rule', 'preference', 'repo', 'command', 'retry')`),
     // The removal of an assignment rule sets the rule of its jobs to null.
     index('jobs_assignment_rule_id_idx').on(table.assignmentRuleId).where(sql`${table.assignmentRuleId} is not null`),
+    // KNT-212. The removal of a review removes the `rescore` jobs of it.
+    index('jobs_review_id_idx').on(table.reviewId).where(sql`${table.reviewId} is not null`),
   ],
 )
 
@@ -409,8 +416,15 @@ export const reviews = pgTable(
       .references(() => repos.id, { onDelete: 'cascade' }),
     prNumber: integer('pr_number').notNull(),
     headSha: text('head_sha').notNull(),
-    /** From 1 to 5, as in the label `review: N/5`. */
+    /** From 1 to 5, as in the label `review: N/5`. A `rescore` (KNT-212) can raise it after its publication. */
     score: smallint('score').notNull(),
+    /**
+     * KNT-212. The score after the floors and before the caps, as the runner sent it (`rawScore`). A
+     * `rescore` never gives more. Null: a runner of an earlier release.
+     */
+    rawScore: smallint('raw_score'),
+    /** KNT-212. The score that the review had before its first `rescore`. Null: never scored again. */
+    rescoredFrom: smallint('rescored_from'),
     model: text('model').notNull(),
     costUsd: numeric('cost_usd', { precision: 10, scale: 6 }),
     /** The result of the engine (summary, findings), as the runner sent it. */
@@ -463,6 +477,48 @@ export const resolutions = pgTable(
     index('resolutions_repo_pr_idx').on(table.repoId, table.prNumber),
     // The dashboard (REV-14): the cost of the day and the month of an org.
     index('resolutions_repo_created_at_idx').on(table.repoId, table.createdAt),
+  ],
+)
+
+/**
+ * KNT-212. The result of a `rescore` job: the new score of a review after a `reject`. The publisher
+ * sets `published_at` before it writes, as for a resolution, so a failure in the middle never posts
+ * twice. `applied`: the publisher changed the score of the review on GitHub.
+ */
+export const rescores = pgTable(
+  'rescores',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => jobs.id, { onDelete: 'cascade' }),
+    reviewId: uuid('review_id')
+      .notNull()
+      .references(() => reviews.id, { onDelete: 'cascade' }),
+    repoId: uuid('repo_id')
+      .notNull()
+      .references(() => repos.id, { onDelete: 'cascade' }),
+    prNumber: integer('pr_number').notNull(),
+    headSha: text('head_sha').notNull(),
+    model: text('model').notNull(),
+    costUsd: numeric('cost_usd', { precision: 10, scale: 6 }),
+    /** The score of the review that the job read. */
+    fromScore: smallint('from_score').notNull(),
+    /** The new score, within the bounds of the engine. Equal to `from_score`: no change. */
+    score: smallint('score').notNull(),
+    /** The result of the runner, as the protocol gives it (`RescorePayload`). */
+    result: jsonb('result').notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    applied: boolean('applied').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('rescores_job_id_idx').on(table.jobId),
+    index('rescores_review_id_idx').on(table.reviewId),
+    index('rescores_repo_pr_idx').on(table.repoId, table.prNumber),
+    // The dashboard: the cost of the day and the month of an org.
+    index('rescores_repo_created_at_idx').on(table.repoId, table.createdAt),
+    check('rescores_score_range', sql`${table.fromScore} between 1 and 5 and ${table.score} between 1 and 5`),
   ],
 )
 

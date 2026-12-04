@@ -382,6 +382,8 @@ test('the review of a critical change: the checklist in the pack, the cap, and t
   assert.deepEqual(result.critical?.areas, ['access']);
   assert.equal(result.critical?.checked, false);
   assert.equal(result.score, 3);
+  // KNT-212. The score before the caps, and the cap that a rescore keeps.
+  assert.deepEqual({ rawScore: result.rawScore, scoreCap: result.scoreCap }, { rawScore: 5, scoreCap: 3 });
   assert.equal(result.verdict, 'COMMENT');
   assert.match(model.messages[0]!, /# Critical change/);
   assert.match(model.messages[0]!, /access: `app\/routes\/members\.ts`/);
@@ -392,6 +394,7 @@ test('the review of a critical change: the checklist in the pack, the cap, and t
   const checked = await reviewPullRequest(input(named.fetch));
   assert.equal(checked.critical?.checked, true);
   assert.equal(checked.score, 5);
+  assert.deepEqual({ rawScore: checked.rawScore, scoreCap: checked.scoreCap }, { rawScore: 5, scoreCap: null });
   assert.equal(checked.verdict, 'APPROVE');
   assert.match(checked.answer.summary, /Paths checked: `app\/routes\/members\.ts`\. Roles checked: `owner`, `admin`\./);
 

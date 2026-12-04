@@ -91,7 +91,7 @@ export function createCostsStore({ sql }: Pick<Database, 'sql'>): CostsStore {
       let start = range.start.toISOString()
       let end = range.end.toISOString()
       let from = previousStart.toISOString()
-      // The reviews and the resolutions of the org from the start of the period before to the end.
+      // The reviews, the resolutions and the rescores of the org from the start of the period before to the end.
       let costs = sql`
         select 'review'::text as source_table, r.id, r.job_id, r.repo_id, r.pr_number, r.model, r.cost_usd, r.created_at,
           r.result->>'costSource' as cost_source
@@ -101,7 +101,13 @@ export function createCostsStore({ sql }: Pick<Database, 'sql'>): CostsStore {
         select 'resolution', s.id, s.job_id, s.repo_id, s.pr_number, s.model, s.cost_usd, s.created_at,
           s.result->>'costSource'
         from resolutions s join repos on repos.id = s.repo_id
-        where repos.org_id = ${orgId} and s.created_at >= ${from}::timestamptz and s.created_at < ${end}::timestamptz`
+        where repos.org_id = ${orgId} and s.created_at >= ${from}::timestamptz and s.created_at < ${end}::timestamptz
+        union all
+        -- KNT-212. The rescores after a reject.
+        select 'rescore', x.id, x.job_id, x.repo_id, x.pr_number, x.model, x.cost_usd, x.created_at,
+          x.result->>'costSource'
+        from rescores x join repos on repos.id = x.repo_id
+        where repos.org_id = ${orgId} and x.created_at >= ${from}::timestamptz and x.created_at < ${end}::timestamptz`
       // Fable P3: three queries at most at once, on a pool of ten connections that the webhooks and
       // the runners share. A query of postgres.js runs when it is awaited: each one is a function here.
       let [days, repos, levels] = await three(

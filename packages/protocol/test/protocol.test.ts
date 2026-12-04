@@ -418,3 +418,50 @@ test('a review may carry its questions, with the feature questions (KNT-153)', (
   assert.equal(parseResultRequest(done([{ path: 'a.ts', question: 'x'.repeat(2001) }])).ok, false);
   assert.equal(parseResultRequest(done(Array.from({ length: 21 }, () => ({ path: '', question: 'Q?' })))).ok, false);
 });
+
+const rescoreJob = (): Job => ({
+  ...job(),
+  kind: 'rescore',
+  rescore: {
+    review: { score: 2, rawScore: 4, scoreCap: null, risk: 'One P1 on the sum.' },
+    open: [{ path: 'src/b.ts', line: 3, severity: 'minor', confidence: 60, title: 'A name', blocking: false }],
+    rejected: [{ key: '0123456789ab', path: 'src/a.ts', line: 12, severity: 'major', title: 'The sum subtracts', scenario: 's', fix: 'f', reason: 'The caller negates it.' }],
+  },
+});
+
+test('KNT-212. a rescore job carries the review, its open findings and the rejected ones; a review may carry its raw score', () => {
+  assert.ok(FEATURES.includes('raw-score'));
+  assert.deepEqual(parseClaimRequest({ hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'] }).ok, true);
+  assert.deepEqual(parseJob(rescoreJob()), { ok: true, value: rescoreJob() });
+  const bad = rescoreJob() as any;
+  bad.rescore.review.rawScore = 6;
+  assert.equal(parseJob(bad).ok, false);
+  const tooMany = rescoreJob() as any;
+  tooMany.rescore.rejected = Array.from({ length: 21 }, () => tooMany.rescore.rejected[0]);
+  assert.equal(parseJob(tooMany).ok, false);
+
+  assert.ok(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), rawScore: 4, scoreCap: 3 } }).ok);
+  assert.ok(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), rawScore: 4, scoreCap: null } }).ok);
+  assert.equal(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), rawScore: 0 } }).ok, false);
+
+  const rescored = {
+    outcome: 'rescored',
+    attempt: 1,
+    rescore: {
+      level: 'lite',
+      head: SHA,
+      model: 'anthropic/claude-haiku-5.5',
+      provider: 'Anthropic',
+      costUsd: 0.001,
+      promptTokens: 900,
+      completionTokens: 100,
+      from: 2,
+      score: 4,
+      sentence: 'The caller negates the sum.',
+      rejections: [{ key: '0123456789ab', holds: true, why: 'Line 40 negates it.' }],
+    },
+  };
+  assert.deepEqual(parseResultRequest(rescored), { ok: true, value: rescored });
+  assert.equal(parseResultRequest({ ...rescored, rescore: { ...rescored.rescore, score: 6 } }).ok, false);
+  assert.equal(parseResultRequest({ ...rescored, rescore: { ...rescored.rescore, rejections: [{ key: 'x', holds: true, why: '' }] } }).ok, false);
+});

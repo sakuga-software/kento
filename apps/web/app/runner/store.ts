@@ -25,6 +25,8 @@ import {
   type Level,
   type ProviderKind,
   type RejectedFinding,
+  type RescoreInput,
+  type RescorePayload,
   type ResolvePayload,
   type ReviewPayload,
   type UnchangedPayload,
@@ -38,6 +40,7 @@ import { log } from '../log.ts'
 import { leftOutReason, sendablePaths } from '../rules/model.ts'
 import { sendableRejected, type RejectedRow } from './rejected.ts'
 import { refusalMessage } from '../providers/store.ts'
+import { readRescoreInput } from '../rescore/input.ts'
 import { jobModels } from '../repo-config/model.ts'
 
 /** A runner, as an authenticated call sees it. */
@@ -118,6 +121,7 @@ export type ResultOutcome = 'stored' | 'not_found' | 'lease_lost' | 'not_running
 export type StoredResult =
   | { outcome: 'done'; review: ReviewPayload }
   | { outcome: 'resolved'; resolve: ResolvePayload }
+  | { outcome: 'rescored'; rescore: RescorePayload }
   | { outcome: 'unchanged'; unchanged: UnchangedPayload }
   | { outcome: 'failed'; reason: string; providerStatus?: number | null }
 
@@ -139,7 +143,18 @@ export interface ExpiredLeases {
   requeued: { id: string; attempts: number; runnerId: string | null }[]
   /** Failed: their last attempt ended with no result. */
   failed: { id: string; attempts: number; runnerId: string | null }[]
+  /** KNT-212. The `rescore` jobs that no runner claimed within RESCORE_CLAIM_MINUTES: cancelled. */
+  expired: { id: string }[]
 }
+
+/**
+ * KNT-212. A `rescore` job that no runner claims within this many minutes is cancelled: a runner of
+ * an earlier release does not claim the kind, and a score that comes later than the next push is of
+ * no use. It ends before the comment of a waiting job (QUEUE_STALL_MINUTES of publish/queued.ts).
+ */
+export const RESCORE_CLAIM_MINUTES = 10
+/** KNT-212. The reason of a `rescore` job that no runner claimed in time. */
+export const RESCORE_EXPIRED_REASON = `not claimed within ${RESCORE_CLAIM_MINUTES} minutes`
 
 /**
  * How long a job queued again waits before a runner can claim it: 30 s after the first attempt, and
@@ -266,6 +281,11 @@ export interface RunnerStore {
    */
   jobReviewed(jobId: string): Promise<string | null>
   /**
+   * KNT-212. What a `rescore` job reads (readRescoreInput), or null when its review is gone or no
+   * finding was dismissed since its publication.
+   */
+  jobRescore(jobId: string): Promise<RescoreInput | null>
+  /**
    * Stores the result of an attempt. A finding of a review keeps its `rule_id` only when it names a
    * rule of the repository of the job or of its org, and then gets the title of that rule.
    */
@@ -278,6 +298,7 @@ export interface RunnerStore {
   /**
    * Queues again each running job whose lease has ended, or fails it after its last attempt. The
    * service runs it on a timer. Two sweeps at the same time (two replicas) never take the same job.
+   * KNT-212: it also cancels each `rescore` job that waited RESCORE_CLAIM_MINUTES with no claim.
    */
   expireLeases(): Promise<ExpiredLeases>
 }
@@ -657,6 +678,12 @@ export function createRunnerStore(sql: postgres.Sql): RunnerStore {
       return row && SHA.test(row.head) ? row.head : null
     },
 
+    async jobRescore(jobId) {
+      let [job] = await sql<{ reviewId: string | null }[]>`select review_id as "reviewId" from jobs where id = ${jobId} and kind = 'rescore'`
+      if (!job?.reviewId) return null
+      return (await readRescoreInput(sql, job.reviewId))?.input ?? null
+    },
+
     async recordSentRules(jobId, runnerId, attempt, rules) {
       await sql`
         update jobs set sent_rules = ${JSON.stringify(rules)}::jsonb
@@ -676,10 +703,11 @@ export function createRunnerStore(sql: postgres.Sql): RunnerStore {
         // The lock of the job orders this write with the sweep of the expired leases and with a
         // cancel: the first one to commit wins, and the other one sees its state.
         let [job] = await tx<
-          { state: string; holds: boolean; kind: JobKind; repoId: string; prNumber: number; headSha: string; providerId: string | null; config: unknown }[]
+          { state: string; holds: boolean; kind: JobKind; repoId: string; prNumber: number; headSha: string; providerId: string | null; config: unknown; reviewId: string | null }[]
         >`
           select state, (runner_id is not distinct from ${runnerId} and attempts = ${attempt}) as holds,
-            kind, repo_id as "repoId", pr_number as "prNumber", head_sha as "headSha", provider_id as "providerId", config
+            kind, repo_id as "repoId", pr_number as "prNumber", head_sha as "headSha", provider_id as "providerId", config,
+            review_id as "reviewId"
           from jobs where id = ${jobId}
           for update`
         if (!job) return 'not_found' as const
@@ -751,6 +779,23 @@ export function createRunnerStore(sql: postgres.Sql): RunnerStore {
           return 'stored' as const
         }
 
+        if (result.outcome === 'rescored') {
+          let { rescore } = result
+          if (job.kind !== 'rescore' || !job.reviewId) return 'wrong_kind' as const
+          if (rescore.head !== job.headSha) return 'wrong_head' as const
+          await markValid(tx, jobId, job.providerId, !rescore.fellBack)
+          if (rescore.fellBack) await chargeFallback(tx, jobId, job.config)
+          // The publisher bounds the score again with the rows of that moment (KNT-212).
+          await tx`
+            insert into rescores (job_id, review_id, repo_id, pr_number, head_sha, model, cost_usd, from_score, score, result)
+            values (${jobId}, ${job.reviewId}, ${job.repoId}, ${job.prNumber}, ${job.headSha}, ${rescore.model},
+              ${rescore.costUsd}, ${rescore.from}, ${rescore.score}, ${JSON.stringify(rescore)}::jsonb)`
+          await tx`
+            update jobs set state = 'done', finished_at = now(), lease_expires_at = null, updated_at = now()
+            where id = ${jobId}`
+          return 'stored' as const
+        }
+
         if (result.outcome === 'unchanged') {
           let { unchanged } = result
           if (job.kind !== 'review') return 'wrong_kind' as const
@@ -800,8 +845,8 @@ export function createRunnerStore(sql: postgres.Sql): RunnerStore {
                 : { reviewId: source.id, head: unchanged.of, githubReviewId: Number(source.githubReviewId) },
           }
           await tx`
-            insert into reviews (job_id, repo_id, pr_number, head_sha, score, model, cost_usd, result)
-            values (${jobId}, ${job.repoId}, ${job.prNumber}, ${job.headSha}, ${source.score},
+            insert into reviews (job_id, repo_id, pr_number, head_sha, score, raw_score, model, cost_usd, result)
+            values (${jobId}, ${job.repoId}, ${job.prNumber}, ${job.headSha}, ${source.score}, ${source.rawScore},
               ${source.model}, 0, ${JSON.stringify(copy)}::jsonb)`
           await tx`
             update jobs set state = 'done', finished_at = now(), lease_expires_at = null, updated_at = now()
@@ -817,8 +862,8 @@ export function createRunnerStore(sql: postgres.Sql): RunnerStore {
         if (review.fellBack) await chargeFallback(tx, jobId, job.config)
         review = { ...review, findings: await citedRules(tx, jobId, review.findings) }
         await tx`
-          insert into reviews (job_id, repo_id, pr_number, head_sha, score, model, cost_usd, result)
-          values (${jobId}, ${job.repoId}, ${job.prNumber}, ${job.headSha}, ${review.score},
+          insert into reviews (job_id, repo_id, pr_number, head_sha, score, raw_score, model, cost_usd, result)
+          values (${jobId}, ${job.repoId}, ${job.prNumber}, ${job.headSha}, ${review.score}, ${review.rawScore ?? null},
             ${review.model}, ${review.costUsd}, ${JSON.stringify(review)}::jsonb)`
         await tx`
           update jobs set state = 'done', finished_at = now(), lease_expires_at = null, updated_at = now()
@@ -849,8 +894,14 @@ export function createRunnerStore(sql: postgres.Sql): RunnerStore {
         from expired
         where jobs.id = expired.id
         returning jobs.id, jobs.attempts, jobs.runner_id as "runnerId", jobs.state`
-      let out: ExpiredLeases = { requeued: [], failed: [] }
+      let out: ExpiredLeases = { requeued: [], failed: [], expired: [] }
       for (let { state, ...job } of rows) out[state === 'queued' ? 'requeued' : 'failed'].push({ ...job, attempts: Number(job.attempts) })
+      // KNT-212. A `rescore` that waited too long ends with no comment: `cancelled`, not `failed`.
+      let expired = await sql<{ id: string }[]>`
+        update jobs set state = 'cancelled', failure_reason = ${RESCORE_EXPIRED_REASON}, finished_at = now(), updated_at = now()
+        where kind = 'rescore' and state = 'queued' and created_at < now() - ${`${RESCORE_CLAIM_MINUTES} minutes`}::interval
+        returning id`
+      out.expired = expired.map(({ id }) => ({ id }))
       return out
     },
   }
@@ -892,8 +943,8 @@ function sendableFinding(f: ReviewPayload['findings'][number], withPatch: boolea
  * counts with its own head: its key and its findings are those of its source.
  */
 async function lastReviewOnGitHub(q: postgres.Sql | postgres.TransactionSql, repoId: string, prNumber: number, head: string) {
-  let [last] = await q<{ id: string; headSha: string; key: string | null; result: unknown; score: number; model: string; githubReviewId: string | number }[]>`
-    select id, head_sha as "headSha", result->>'reuseKey' as key, result, score, model, github_review_id as "githubReviewId"
+  let [last] = await q<{ id: string; headSha: string; key: string | null; result: unknown; score: number; rawScore: number | null; model: string; githubReviewId: string | number }[]>`
+    select id, head_sha as "headSha", result->>'reuseKey' as key, result, score, raw_score as "rawScore", model, github_review_id as "githubReviewId"
     from reviews
     where repo_id = ${repoId} and pr_number = ${prNumber} and github_review_id is not null and head_sha <> ${head}
     order by published_at desc, created_at desc
