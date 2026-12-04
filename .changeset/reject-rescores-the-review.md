@@ -1,5 +1,5 @@
 ---
-'@kento-review/web': minor
+'@kento-review/web': patch
 ---
 
 **Reviews**: a `reject` can raise the score of the last review (KNT-212). When the reject dismisses
