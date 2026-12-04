@@ -528,6 +528,17 @@ describe('commands in the comments of a pull request', () => {
         assert.equal((await rescores()).length, 0)
       })
 
+      it('R-6. KNT-213. an org that turns the rescore off queues none; a repository that turns it on again does', async () => {
+        let found = await publishedReview()
+        await database.sql`update orgs set config = '{"rescore":false}'`
+        assert.equal((await rejectIn(found.blocker.commentId, 'false positive')).outcome, 'dismissed', 'the reject still dismisses the finding')
+        assert.equal((await rescores()).length, 0)
+
+        await database.sql`update repos set config = '{"rescore":true}'`
+        assert.equal((await rejectIn(found.minor.commentId, 'the name is the one of the spec')).outcome, 'dismissed')
+        assert.equal((await rescores()).length, 1, 'the value of the repository wins over the org')
+      })
+
       it('R-4. a rescore that no runner claims within 10 minutes is cancelled, and a failed one posts nothing', async () => {
         let found = await publishedReview()
         await rejectIn(found.blocker.commentId, 'false positive')

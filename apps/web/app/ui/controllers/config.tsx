@@ -11,6 +11,7 @@ import {
   readLevelForm,
   readModelsForm,
   readPathsForm,
+  readRescoreForm,
   readTriggerForm,
   withoutField,
   type ConfigField,
@@ -105,6 +106,7 @@ export function configActions(kit: UiKit) {
         trigger: readTriggerForm,
         paths: readPathsForm,
         monthlyCapUsd: readCapForm,
+        rescore: readRescoreForm,
         models: async (form) => readModelsForm(form, await configDeps.providers.list(signed.membership.org.id)),
       }
       let parsed = await parseField(parsers, key, form)

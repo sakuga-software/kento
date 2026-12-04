@@ -13,7 +13,7 @@ import type { OrgSaveOutcome, OrgSettingsValues } from '../../org-settings/store
 import { readKeyForm, readProviderForm } from '../../providers/form.ts'
 import { choiceById } from '../../providers/presets.ts'
 import { SecretsError } from '../../providers/secrets.ts'
-import { readLevelForm, readModelsForm, withoutField, type ConfigField } from '../../repo-config/model.ts'
+import { readLevelForm, readModelsForm, readRescoreForm, withoutField, type ConfigField } from '../../repo-config/model.ts'
 import { pageRoutes } from '../../routes.ts'
 import { anchorOf, ORG_FIELDS, ORG_RESET_FIELDS, type OrgField, type OrgForm, type OrgNotice, type OrgSectionProps } from '../org-settings.tsx'
 import { PROVIDER_NOTICES, SettingsPage, type ProviderNotice, type SettingsPageProps } from '../settings.tsx'
@@ -121,6 +121,7 @@ export function settingsActions(kit: UiKit) {
         caps: readCapsForm,
         trustedBots: readTrustedBotsForm,
         level: readLevelForm,
+        rescore: readRescoreForm,
         models: async (form) => readModelsForm(form, await settings.providers.list(orgId)),
       }
       let parsed = await parseField(parsers, key, form)
@@ -132,6 +133,7 @@ export function settingsActions(kit: UiKit) {
         if (key === 'caps') return { ...current, caps: value as OrgSettingsValues['caps'] }
         if (key === 'trustedBots') return { ...current, trustedBots: value as string[] }
         if (key === 'level') return { ...current, config: { ...current.config, level: value as Level } }
+        if (key === 'rescore') return { ...current, config: { ...current.config, rescore: value as boolean } }
         let level = key.slice('models.'.length) as Level
         return { ...current, config: { ...current.config, models: { ...current.config.models, [level]: value } } }
       }

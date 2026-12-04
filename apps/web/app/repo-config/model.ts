@@ -57,10 +57,15 @@ export interface ConfigOverrides {
   paths?: string[]
   /** The most that the automatic reviews of the repository can cost in a calendar month (UTC), in dollars. Null: no limit. */
   monthlyCapUsd?: number | null
+  /**
+   * KNT-213. Whether a `reject` that dismisses a finding queues a `rescore` of the last review
+   * (KNT-212). False: the reject only dismisses the finding.
+   */
+  rescore?: boolean
 }
 
 /** The keys that "Back to the org value" removes one by one. */
-export const CONFIG_FIELDS = ['level', 'models.lite', 'models.balanced', 'models.heavy', 'trigger', 'paths', 'monthlyCapUsd'] as const
+export const CONFIG_FIELDS = ['level', 'models.lite', 'models.balanced', 'models.heavy', 'trigger', 'paths', 'monthlyCapUsd', 'rescore'] as const
 export type ConfigField = (typeof CONFIG_FIELDS)[number]
 
 /** Where a value of the resolved config comes from. */
@@ -78,19 +83,20 @@ export interface ResolvedConfig {
   trigger: Resolved<Trigger>
   paths: Resolved<string[]>
   monthlyCapUsd: Resolved<number | null>
+  rescore: Resolved<boolean>
 }
 
 /** The provider of the service: OpenRouter, with the key of the service or of the runner (REV-11 names it `service`). */
 export const SERVICE_PROVIDER = 'service'
 
-/** The values of Kentō: the levels of the engine, every push, every path, no limit. */
+/** The values of Kentō: the levels of the engine, every push, every path, no limit, a rescore after a reject. */
 export function kentoDefaults(): Required<ConfigOverrides> & { models: Record<Level, LevelModels> } {
   let models = {} as Record<Level, LevelModels>
   for (let level of LEVELS) {
     let [primary, fallback] = ENGINE_LEVELS[level].models
     models[level] = { provider: SERVICE_PROVIDER, model: primary!, fallback: fallback ?? null }
   }
-  return { level: 'lite', models, trigger: 'push', paths: [], monthlyCapUsd: null }
+  return { level: 'lite', models, trigger: 'push', paths: [], monthlyCapUsd: null, rescore: true }
 }
 
 /** Resolves a key: the repository, else its org, else Kentō. */
@@ -119,6 +125,7 @@ export function resolveConfig(org: ConfigOverrides, repo: ConfigOverrides, colum
     trigger: pick(repo.trigger, org.trigger, kento.trigger),
     paths: pick(repo.paths, org.paths, kento.paths),
     monthlyCapUsd: pick(repo.monthlyCapUsd, org.monthlyCapUsd, kento.monthlyCapUsd),
+    rescore: pick(repo.rescore, org.rescore, kento.rescore),
   }
 }
 
@@ -206,6 +213,7 @@ export function readOverrides(json: unknown): ConfigOverrides {
   else if (typeof value.monthlyCapUsd === 'number' && Number.isFinite(value.monthlyCapUsd) && value.monthlyCapUsd >= 0 && value.monthlyCapUsd <= MAX_CAP_USD) {
     out.monthlyCapUsd = value.monthlyCapUsd
   }
+  if (typeof value.rescore === 'boolean') out.rescore = value.rescore
   return out
 }
 
@@ -217,7 +225,7 @@ export function withoutField(config: ConfigOverrides, field: ConfigField): Confi
     delete out.models?.[level]
     if (out.models && Object.keys(out.models).length === 0) delete out.models
   } else {
-    delete out[field as 'level' | 'trigger' | 'paths' | 'monthlyCapUsd']
+    delete out[field as Exclude<ConfigField, `models.${Level}`>]
   }
   return out
 }
@@ -225,7 +233,7 @@ export function withoutField(config: ConfigOverrides, field: ConfigField): Confi
 /** Whether the repository sets this key itself. */
 export function hasField(config: ConfigOverrides, field: ConfigField): boolean {
   if (field.startsWith('models.')) return config.models?.[field.slice('models.'.length) as Level] !== undefined
-  return config[field as 'level' | 'trigger' | 'paths' | 'monthlyCapUsd'] !== undefined
+  return config[field as Exclude<ConfigField, `models.${Level}`>] !== undefined
 }
 
 // --- Paths ------------------------------------------------------------------------------------
@@ -337,6 +345,13 @@ export function readCapForm(form: FormData): FormResult<number | null> {
   let value = Number(raw)
   if (value > MAX_CAP_USD) return { ok: false, errors: { monthlyCapUsd: `$${MAX_CAP_USD.toLocaleString('en-US')} at most.` } }
   return { ok: true, value }
+}
+
+/** KNT-213. The rescore after a reject: `on` or `off`. */
+export function readRescoreForm(form: FormData): FormResult<boolean> {
+  let value = field(form, 'rescore')
+  if (value !== 'on' && value !== 'off') return { ok: false, errors: { rescore: 'Choose on or off.' } }
+  return { ok: true, value: value === 'on' }
 }
 
 export function readLevelForm(form: FormData): FormResult<Level> {
