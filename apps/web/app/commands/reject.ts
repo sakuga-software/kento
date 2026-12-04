@@ -7,7 +7,11 @@
 //    of the conversation also gets the reply under the pull request.
 // 3. When the last review of Kentō on the head asks for changes and no blocking finding stays open,
 //    Kentō dismisses that review: the pull request is no longer blocked by a finding that a person set
-//    aside. The confidence score does not change: the next review computes it again (REV-95).
+//    aside.
+// 4. KNT-212. When the reject dismissed the finding, the handler queues a `rescore` job
+//    (enqueueRescoreJob). A runner judges the cause, and the publisher can raise the score of the last
+//    review: the label, the block of the description and the check. Without that job, the next review
+//    computes the score again (REV-95).
 //
 // The database changes first. A redelivery, or a second `reject`, then finds the finding dismissed:
 // it posts nothing that it already posted. It does again the resolve of the thread and the dismissal

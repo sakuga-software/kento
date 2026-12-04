@@ -4,7 +4,7 @@ import type { Handle } from 'remix/component'
 import type { DashboardScreen, DayStats, FailedJob, FailureBanner, QueueCardView, QueueJob, QueueStall, RecentReview, RunnerCounts } from '../dashboard/store.ts'
 import { QUEUE_STALL_MINUTES } from '../publish/queued.ts'
 import { Button, buttonClass } from './controls.tsx'
-import { agoOrDate, agoShort, clock, duration, elapsed, hour, hourSeconds, plural, usdPrecise, weekday } from './format.ts'
+import { agoOrDate, agoShort, clock, duration, elapsed, hour, hourSeconds, jobTag, plural, usdPrecise, weekday } from './format.ts'
 import { ExternalIcon } from './icons.tsx'
 import type { OrgCostsDetail } from '../db/costs.ts'
 import type { OrgCaps } from '../org-settings/model.ts'
@@ -998,7 +998,7 @@ function QueueItem(handle: Handle<{ job: QueueJob; now: Date; githubUrl: string 
               {job.repo}#{job.prNumber}
             </a>
           </span>
-          <span class="tag">{job.kind === 'resolve' ? 'resolution' : job.level}</span>
+          <span class="tag">{jobTag(job)}</span>
         </div>
         <p class="hint">
           {running ? (
@@ -1192,7 +1192,7 @@ function FailuresSection(handle: Handle<{ failures: FailedJob[]; now: Date; gith
                   <a class="mono" href={prUrl(githubUrl, job.repo, job.prNumber)}>
                     {job.repo}#{job.prNumber}
                   </a>
-                  <span class="tag">{job.kind === 'resolve' ? 'resolution' : job.level}</span>
+                  <span class="tag">{jobTag(job)}</span>
                   {job.finishedAt ? (
                     <time class="hint" dateTime={job.finishedAt.toISOString()}>
                       {agoOrDate(job.finishedAt, now)}

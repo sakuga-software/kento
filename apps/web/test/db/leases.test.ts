@@ -176,7 +176,7 @@ describe('expired leases, attempts and cancel of a running job', () => {
     assert.equal(first!.attempt, 1)
 
     // A lease that has not ended stays with its runner.
-    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [] })
+    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [], expired: [] })
 
     await expireLease(jobId)
     let swept = await sweepExpiredLeases(store)
@@ -261,7 +261,7 @@ describe('expired leases, attempts and cancel of a running job', () => {
     await expireLease(jobId)
     let beat = await heartbeat(runner, job!)
     assert.equal(beat.status, 200, 'the heartbeat comes before the sweep: the runner is alive')
-    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [] })
+    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [], expired: [] })
     assert.equal((await result(runner, job!)).status, 204)
   })
 
@@ -270,7 +270,7 @@ describe('expired leases, attempts and cancel of a running job', () => {
     await database.sql`
       update jobs set state = (array['queued','cancelled','done','failed'])[array_position(${ids}::uuid[], id)]::job_state,
         lease_expires_at = now() - interval '1 minute', attempts = 1`
-    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [] })
+    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [], expired: [] })
     let rows = await database.sql<{ state: string }[]>`select state from jobs order by array_position(${ids}::uuid[], id)`
     assert.deepEqual(rows.map((r) => r.state), ['queued', 'cancelled', 'done', 'failed'])
   })
@@ -313,7 +313,7 @@ describe('expired leases, attempts and cancel of a running job', () => {
 
     // A cancelled job is never queued again by the sweep, even when its lease ends.
     await expireLease(job!.id)
-    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [] })
+    assert.deepEqual(await sweepExpiredLeases(store), { requeued: [], failed: [], expired: [] })
 
     let newJob = await claim(runner)
     assert.equal(newJob!.pullRequest.headSha, NEW_HEAD)

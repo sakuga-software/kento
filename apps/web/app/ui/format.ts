@@ -8,6 +8,8 @@
  *   After a day, the date is what a person looks up, not "4 d ago".
  */
 
+import type { JobKind } from '@kento-review/protocol'
+
 const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const USD_3 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 3, maximumFractionDigits: 3 })
 const PARIS = 'Europe/Paris'
@@ -121,4 +123,9 @@ export function agoOrDate(date: Date, now: Date): string {
 /** `word` with an "s" when `n` is not one: `plural(0, 'step')` is "steps". `many` for another plural. */
 export function plural(n: number, word: string, many = `${word}s`): string {
   return n === 1 ? word : many
+}
+
+/** The tag of a job on the screens: its level for a review, else what it does (KNT-212: `rescore`). */
+export function jobTag(job: { kind: JobKind; level: string }): string {
+  return job.kind === 'review' ? job.level : job.kind === 'resolve' ? 'resolution' : 'rescore'
 }

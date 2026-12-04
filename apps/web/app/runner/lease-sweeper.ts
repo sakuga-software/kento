@@ -4,7 +4,7 @@ import type { ExpiredLeases, RunnerStore } from './store.ts'
 /** How often the service looks for expired leases. A dead runner's job waits at most this much more. */
 export const LEASE_SWEEP_SECONDS = 15
 
-/** Runs one sweep and logs each job that it queued again or failed. */
+/** Runs one sweep and logs each job that it queued again, failed or cancelled (KNT-212). */
 export async function sweepExpiredLeases(store: Pick<RunnerStore, 'expireLeases'>): Promise<ExpiredLeases> {
   let swept = await store.expireLeases()
   for (let job of swept.requeued) {
@@ -13,6 +13,7 @@ export async function sweepExpiredLeases(store: Pick<RunnerStore, 'expireLeases'
   for (let job of swept.failed) {
     log('error', 'job.lease_expired', { jobId: job.id, runnerId: job.runnerId, attempts: job.attempts, state: 'failed' })
   }
+  for (let job of swept.expired) log('warn', 'job.rescore_expired', { jobId: job.id })
   return swept
 }
 

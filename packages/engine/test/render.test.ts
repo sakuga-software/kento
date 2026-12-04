@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { findingKey, type Answer, type Finding, type Usage } from '../src/index.ts';
 import { suggestionRange, type Anchors } from '../src/findings.ts';
-import { descriptionBlock, fileCommentBody, icon, inlineBody, reviewBody, shortId, toCheck, variantReplyBody, withBlock, type Icons } from '../src/render.ts';
+import { descriptionBlock, fileCommentBody, icon, inlineBody, reviewBody, shortId, toCheck, variantReplyBody, withBlock, withBlockScore, type Icons } from '../src/render.ts';
 import { LEVEL_COST_CENTS, levelCost } from '../src/levels.ts';
 
 const finding: Finding = {
@@ -259,4 +259,18 @@ test('the head of a review: blocking, else points to check, else nothing blocks 
   const quiet = reviewBody({ ...answer, findings: [p2], deeper_review: { recommended: false, reason: '' } } as Answer, anchors, 'lite', usage, kento);
   assert.doesNotMatch(quiet, /avertissement/);
   assert.equal(head([], false), `**Confidence score: 2/5** · ${picture('ok', 'Nothing blocking')} Nothing blocking · An expired token passes.`);
+});
+
+test('KNT-212. a rescore changes the score of the block of its head: the text and the gauge of the title only', () => {
+  const head = '1'.repeat(40);
+  const context = { count: 2, head, subject: 'fix(auth): check the expiry', commitUrl: `https://github.com/o/n/commit/${head}`, level: 'lite' as const, poster: kento };
+  const block = descriptionBlock(answer, [{ finding, url: null }], [], 0, usage, anchors, context);
+  const body = `The author's text with gauge-2 and 2/5.\n\n${block}`;
+  const changed = withBlockScore(body, head, 4)!;
+  assert.ok(changed.includes(`\n<h2>Kentō · Confidence score: 4/5 ${picture('gauge-4', '4/5', 26)}</h2>\n`));
+  assert.ok(changed.startsWith("The author's text with gauge-2 and 2/5."));
+  assert.equal(changed.replace(/<h2>.*<\/h2>/, ''), body.replace(/<h2>.*<\/h2>/, ''));
+  assert.match(withBlockScore(withBlock('', descriptionBlock(answer, [], [], 0, usage, anchors, { ...context, poster: undefined })), head, 3)!, /^<h2>Sakuga Review · Confidence score: 3\/5<\/h2>$/m);
+  assert.equal(withBlockScore(body, '2'.repeat(40), 4), null, 'the block of another head');
+  assert.equal(withBlockScore('No block.', head, 4), null);
 });

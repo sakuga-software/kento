@@ -343,7 +343,7 @@ export interface CommandJobInput {
   /** The head and the base branch of the pull request, as GitHub gave them after the comment. */
   headSha: string
   baseRef: string
-  kind: JobKind
+  kind: Exclude<JobKind, 'rescore'>
   level: Level
   /** Pay again for a level that the head already has. Review only. */
   force: boolean
@@ -475,6 +475,82 @@ export function enqueueCommandJob(db: Db, input: CommandJobInput): Promise<Comma
       .returning({ id: jobs.id })
     if (!job) return { outcome: 'duplicate', reason: 'comment already created a job', jobId: null }
     return { outcome: 'queued', jobId: job.id }
+  })
+}
+
+export type RescoreJobResult =
+  | { outcome: 'queued'; jobId: string }
+  /** A `rescore` of the pull request waits in the queue: it reads this rejection too. */
+  | { outcome: 'duplicate'; jobId: string }
+  | { outcome: 'skipped'; reason: string }
+
+/**
+ * KNT-212. Queues the `rescore` job of a pull request after a `reject` that dismissed a finding: the
+ * job scores the last review of Kentō at `headSha` again. No job when:
+ *
+ * - the repository is not served, or the last review of Kentō on the pull request is of another head;
+ * - a review job of the pull request is queued or running: it computes the score again;
+ * - the cost limit of the org is reached.
+ *
+ * A `rescore` that waits in the queue reads every rejection when a runner claims it: a second
+ * `reject` before the claim queues nothing more. The job runs at the level `lite`, with the models
+ * that the config gives that level. The lock of the row of the repository orders two rejects of
+ * the same repository, as for the commands.
+ */
+export function enqueueRescoreJob(db: Db, input: { githubRepoId: number; prNumber: number; headSha: string }): Promise<RescoreJobResult> {
+  return db.transaction(async (tx): Promise<RescoreJobResult> => {
+    let [row] = await tx
+      .select({ repo: repos, org: orgs, suspendedAt: installations.suspendedAt })
+      .from(repos)
+      .innerJoin(orgs, eq(orgs.id, repos.orgId))
+      .innerJoin(installations, eq(installations.id, repos.installationId))
+      .where(eq(repos.githubRepoId, input.githubRepoId))
+      .for('update', { of: repos })
+    if (!row || !row.repo.enabled || row.suspendedAt !== null) return { outcome: 'skipped', reason: 'repository is not served' }
+    let { repo, org } = row
+
+    let [last] = await tx
+      .select({ id: reviews.id, headSha: reviews.headSha, baseRef: jobs.baseRef })
+      .from(reviews)
+      .innerJoin(jobs, eq(jobs.id, reviews.jobId))
+      .where(and(eq(reviews.repoId, repo.id), eq(reviews.prNumber, input.prNumber), sql`${reviews.githubReviewId} is not null`))
+      .orderBy(sql`${reviews.publishedAt} desc nulls last`, desc(reviews.createdAt))
+      .limit(1)
+    if (!last || last.headSha !== input.headSha || last.baseRef === null) return { outcome: 'skipped', reason: 'no review of Kentō at the head' }
+
+    let active = await tx
+      .select({ id: jobs.id, kind: jobs.kind, state: jobs.state })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.repoId, repo.id),
+          eq(jobs.prNumber, input.prNumber),
+          or(and(eq(jobs.kind, 'review'), inArray(jobs.state, [...ACTIVE_STATES])), and(eq(jobs.kind, 'rescore'), eq(jobs.state, 'queued'))),
+        ),
+      )
+    if (active.some((j) => j.kind === 'review')) return { outcome: 'skipped', reason: 'a review of the pull request is queued or running' }
+    let waiting = active.find((j) => j.kind === 'rescore')
+    if (waiting) return { outcome: 'duplicate', jobId: waiting.id }
+
+    if (await orgCapHit(tx, org)) return { outcome: 'skipped', reason: 'cost limit of the org is reached' }
+
+    let resolved = resolveConfig(readOverrides(org.config), readOverrides(repo.config), repo.defaultLevel)
+    let [job] = await tx
+      .insert(jobs)
+      .values({
+        repoId: repo.id,
+        kind: 'rescore',
+        level: 'lite',
+        config: jobConfig(resolved, 'lite', repo.configVersion),
+        state: 'queued',
+        prNumber: input.prNumber,
+        headSha: input.headSha,
+        baseRef: last.baseRef,
+        levelSource: 'command',
+        reviewId: last.id,
+      })
+      .returning({ id: jobs.id })
+    return { outcome: 'queued', jobId: job!.id }
   })
 }
 

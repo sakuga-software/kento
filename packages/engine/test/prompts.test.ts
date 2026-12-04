@@ -8,7 +8,7 @@ import { test } from 'node:test';
 const prompt = (name: string) => readFileSync(join(import.meta.dirname, '..', 'prompts', name), 'utf8').replace(/\s+/g, ' ');
 const BANNED = ['Additionally', 'Moreover', 'Furthermore', 'crucial', 'essential', 'vital', 'ensure', 'guarantee', 'leverage', 'robust', 'in order to', 'it is important to note'];
 
-for (const name of ['review.md', 'resolve.md']) {
+for (const name of ['review.md', 'resolve.md', 'rescore.md']) {
   test(`${name} gives the rules of style of the published text`, () => {
     const text = prompt(name);
     const style = /# Style (.*?) # Answer/.exec(text)?.[1];

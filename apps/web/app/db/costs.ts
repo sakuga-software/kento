@@ -48,6 +48,10 @@ export async function readCosts(db: Executor, scope: CostScope): Promise<OrgCost
       union all
       select resolutions.job_id, resolutions.cost_usd, resolutions.created_at, resolutions.result->>'costSource' as source from resolutions join repos on repos.id = resolutions.repo_id
       where ${where} and resolutions.created_at >= ${MONTH}
+      union all
+      -- KNT-212. The rescores after a reject.
+      select rescores.job_id, rescores.cost_usd, rescores.created_at, rescores.result->>'costSource' as source from rescores join repos on repos.id = rescores.repo_id
+      where ${where} and rescores.created_at >= ${MONTH}
     )
     select jobs.provider_id as "providerId", providers.label,
       coalesce(sum(costs.cost_usd) filter (where costs.created_at >= ${DAY}), 0)::text as day,
