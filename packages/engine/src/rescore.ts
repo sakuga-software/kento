@@ -9,6 +9,8 @@ import { cut } from './threads.ts';
 export const RESCORE_CODE_RADIUS = 30;
 // A minified or generated line can hold thousands of characters.
 const MAX_CODE_LINE_CHARS = 400;
+// The scenario and the fix of a finding: 20 findings stay a short message for a cheap model.
+const MAX_TEXT_CHARS = 2000;
 /** The highest score of a review whose score before the caps is not known: a runner of an earlier release. */
 export const UNKNOWN_RAW_CEILING = 4;
 /** The highest score while a blocking finding stays open, as `score()` of findings.ts. */
@@ -54,7 +56,7 @@ export function rescorePack(repo: string, head: string, input: RescoreInput): st
   }
   parts.push('\n# The rejected findings\n');
   for (const f of rejected) {
-    parts.push(`\n## Finding ${f.key}\n\n${f.severity}: ${f.title} (\`${f.path}:${f.line}\`)\n\n### Scenario\n\n${f.scenario}\n\n### Fix\n\n${f.fix}\n`);
+    parts.push(`\n## Finding ${f.key}\n\n${f.severity}: ${f.title} (\`${f.path}:${f.line}\`)\n\n### Scenario\n\n${cut(f.scenario, MAX_TEXT_CHARS)}\n\n### Fix\n\n${cut(f.fix, MAX_TEXT_CHARS)}\n`);
     parts.push(`\n### The cause of the rejection\n\n${f.reason}\n`);
     parts.push(codeAround(repo, head, f.path, f.line));
   }

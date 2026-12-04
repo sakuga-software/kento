@@ -110,4 +110,15 @@ describe('rescorePack', () => {
     assert.doesNotMatch(pack, /v131 = 131/);
     assert.match(pack, /## Finding ba9876543210[\s\S]*The file does not exist at the head\./);
   });
+
+  test('cuts a long scenario and a long fix: 20 findings stay a short message', () => {
+    let long = 'x'.repeat(5000);
+    let pack = rescorePack(repo, head, {
+      review: { score: 2, rawScore: 4, scoreCap: null, risk: 'r' },
+      open: [],
+      rejected: [{ key: KEY, path: 'big.ts', line: 1, severity: 'major', title: 't', scenario: long, fix: long, reason: 'r' }],
+    });
+    assert.ok(pack.length < 6000, `the pack holds ${pack.length} characters`);
+    assert.doesNotMatch(pack, /x{2001}/);
+  });
 });
