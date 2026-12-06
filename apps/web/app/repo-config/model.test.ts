@@ -11,6 +11,7 @@ import {
   readModelsForm,
   readOverrides,
   readPathsForm,
+  readRescoreForm,
   resolveConfig,
   withoutField,
   hasField,
@@ -75,6 +76,18 @@ describe('the config of a repository', () => {
       paths: ['apps/web'],
       monthlyCapUsd: 12.5,
     })
+  })
+
+  it('KNT-213. rescores after a reject unless the repository, else its org, turns it off', () => {
+    assert.deepEqual(resolveConfig({}, {}).rescore, { value: true, source: 'kento' })
+    assert.deepEqual(resolveConfig({ rescore: false }, {}).rescore, { value: false, source: 'org' })
+    assert.deepEqual(resolveConfig({ rescore: false }, { rescore: true }).rescore, { value: true, source: 'repo' })
+    assert.deepEqual(readOverrides({ rescore: false }), { rescore: false })
+    assert.deepEqual(readOverrides({ rescore: 'no' }), {}, 'a wrong value is inherited')
+    assert.deepEqual(withoutField({ rescore: false, trigger: 'ready' }, 'rescore'), { trigger: 'ready' })
+    assert.equal(hasField({ rescore: false }, 'rescore'), true)
+    assert.deepEqual(readRescoreForm(form({ rescore: 'off' })), { ok: true, value: false })
+    assert.equal(readRescoreForm(form({ rescore: '' })).ok, false)
   })
 
   it('freezes the models of the level of a job, and reads them back for the claim', () => {

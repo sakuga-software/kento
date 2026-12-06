@@ -127,7 +127,8 @@ function commands(): Command[] {
           review: the label, the score in the description and the check change, and one reply in the thread says why (
           <code>Score 2/5 → 4/5: …</code>). The score never goes down, never goes above the score of that review before its caps, and stays
           at 2 at most while a blocking finding is open. If the cause does not hold, or a review of the PR is already queued, the score
-          does not change and Kentō posts nothing.
+          does not change and Kentō posts nothing. An admin can turn this off for the organization (Settings, Default values) or for
+          one repo (Config, Trigger): the reject then only dismisses the finding.
         </>
       ),
       next: (
