@@ -16,6 +16,7 @@ import {
   type JobRule,
   type ProviderKind,
   type RegisterResponse,
+  type RescoreInput,
   type ResolveInput,
   type JobEarlier,
   type RejectedFinding,
@@ -86,6 +87,8 @@ interface Prepared {
   rules: JobRule[] | null
   installationToken: InstallationToken
   resolve: ResolveInput | null
+  /** KNT-212. What a `rescore` job reads. */
+  rescore: RescoreInput | null
   wantsRules: boolean
   /** REV-71. The answered threads of a review job, for a runner that reads them. */
   threads: ResolveThread[] | null
@@ -141,6 +144,7 @@ export function createRunnerController(deps: RunnerApiDependencies) {
     let stage = 'rules'
     let installationToken
     let resolve: ResolveInput | null = null
+    let rescore: RescoreInput | null = null
     try {
       // REV-19. The rules of a review job, read at once after the claim (see jobRules), and
       // kept on the job when they go to the runner: the result can cite only these.
@@ -152,13 +156,17 @@ export function createRunnerController(deps: RunnerApiDependencies) {
         // The service reads the threads with its own token; the runner gets them, not the token.
         resolve = await readThreads(job, threadsTokens, (github) => readResolveInput(github, job.fullName, job.prNumber, job.headSha))
       }
+      if (job.kind === 'rescore') {
+        stage = 'rescore input'
+        rescore = await deps.store.jobRescore(job.id)
+      }
     } catch (cause) {
-      if (installationToken) stage = 'review threads'
+      if (installationToken && stage !== 'rescore input') stage = 'review threads'
       let reason = `${stage}: ${errorMessage(cause)}`.slice(0, 1000)
       let released = await deps.store.releaseJob(job.id, runner.id, job.attempt, reason)
       // The event names the step that failed; `job.installation_token_failed` keeps its name
       // for the token and the threads, as the dashboards of Grafana read it.
-      log('error', stage === 'rules' ? 'job.rules_failed' : 'job.installation_token_failed', {
+      log('error', stage === 'rules' ? 'job.rules_failed' : stage === 'rescore input' ? 'job.rescore_input_failed' : 'job.installation_token_failed', {
         jobId: job.id,
         runnerId: runner.id,
         attempt: job.attempt,
@@ -166,6 +174,13 @@ export function createRunnerController(deps: RunnerApiDependencies) {
         state: released,
         error: reason,
       })
+      return null
+    }
+    if (job.kind === 'rescore' && !rescore) {
+      // KNT-212. The review is gone, or no finding was dismissed since it: nothing to score again. The
+      // job fails with no comment (the publisher posts none for a `rescore`).
+      let stored = await deps.store.storeResult(job.id, runner.id, job.attempt, { outcome: 'failed', reason: 'no finding dismissed since the review, or the review is gone' })
+      log('warn', 'job.rescore_without_input', { jobId: job.id, runnerId: runner.id, attempt: job.attempt, state: stored })
       return null
     }
     // REV-71. The answered threads of a review job. A failure costs the review its threads, never
@@ -221,7 +236,7 @@ export function createRunnerController(deps: RunnerApiDependencies) {
         log('warn', 'job.reviewed_failed', { jobId: job.id, runnerId: runner.id, attempt: job.attempt, error: errorMessage(cause).slice(0, 1000) })
       }
     }
-    return { rules, installationToken, resolve, wantsRules, threads, reuse, rejected, earlier, reviewed }
+    return { rules, installationToken, resolve, rescore, wantsRules, threads, reuse, rejected, earlier, reviewed }
   }
 
   /**
@@ -330,7 +345,7 @@ export function createRunnerController(deps: RunnerApiDependencies) {
   /** The job as the runner reads it, with the logs of what it carries and what it leaves out. */
   function jobResponse(job: ClaimedJob, claim: Claim, prepared: Prepared, keys: Keys): Response {
     let { runner, body } = claim
-    let { rules, installationToken, resolve, wantsRules, threads, reuse, rejected, earlier, reviewed } = prepared
+    let { rules, installationToken, resolve, rescore, wantsRules, threads, reuse, rejected, earlier, reviewed } = prepared
     let { provider, providers, keyFromService } = keys
     log('info', 'job.claimed', {
       jobId: job.id,
@@ -343,6 +358,7 @@ export function createRunnerController(deps: RunnerApiDependencies) {
       provider: job.provider ? { id: job.provider.id, kind: job.provider.kind } : 'service',
       kind: job.kind,
       ...(resolve ? { threads: resolve.threads.length } : {}),
+      ...(rescore ? { rescoredFindings: rescore.rejected.length, from: rescore.review.score } : {}),
       ...(threads ? { answeredThreads: threads.length } : {}),
       ...(reuse ? { reuseOf: reuse.head, ...(reuse.delta ? { deltaFindings: reuse.delta.findings.length, settled: reuse.delta.settled.length } : {}) } : {}),
       ...(rejected ? { rejectedFindings: rejected.length } : {}),
@@ -392,7 +408,9 @@ export function createRunnerController(deps: RunnerApiDependencies) {
       200,
       resolve
         ? { ...message, kind: 'resolve', resolve }
-        : { ...message, kind: 'review', ...(threads ? { threads } : {}), ...(reuse !== undefined ? { reuse } : {}), ...(rejected ? { rejected } : {}), ...(earlier ? { earlier } : {}), ...(reviewed !== undefined ? { reviewed } : {}) },
+        : rescore
+          ? { ...message, kind: 'rescore', rescore }
+          : { ...message, kind: 'review', ...(threads ? { threads } : {}), ...(reuse !== undefined ? { reuse } : {}), ...(rejected ? { rejected } : {}), ...(earlier ? { earlier } : {}), ...(reviewed !== undefined ? { reviewed } : {}) },
     )
   }
 
@@ -552,9 +570,11 @@ export function createRunnerController(deps: RunnerApiDependencies) {
               }
             : body.outcome === 'resolved'
               ? { threads: body.resolve.threads.length, model: body.resolve.model, costUsd: body.resolve.costUsd }
-              : body.outcome === 'unchanged'
-                ? { of: body.unchanged.of, diffHash: body.unchanged.diffHash, costUsd: 0 }
-                : { reason: body.reason }),
+              : body.outcome === 'rescored'
+                ? { from: body.rescore.from, score: body.rescore.score, model: body.rescore.model, costUsd: body.rescore.costUsd }
+                : body.outcome === 'unchanged'
+                  ? { of: body.unchanged.of, diffHash: body.unchanged.diffHash, costUsd: 0 }
+                  : { reason: body.reason }),
         })
         switch (outcome) {
           case 'stored':

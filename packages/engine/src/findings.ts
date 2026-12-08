@@ -373,13 +373,18 @@ export function withoutSettled<F extends Finding>(
   });
 }
 
+/** A score that the model gave, rounded to an integer from 1 to 5. No number counts 3. */
+export function scoreOf(said: number): number {
+  return Math.min(5, Math.max(1, Math.round(said || 3)));
+}
+
 /**
  * The score that the reader sees. A blocking finding caps it at 2: a review that asks for changes
  * and calls the pull request safe would contradict itself. KNT-154: a critical change caps it at 3
  * when the review did not name the paths and the roles that it checked, or is a lite review.
  */
 export function score(answer: Answer, lines: Anchors): number {
-  let raw = Math.min(5, Math.max(1, Math.round(answer.confidence_score || 3)));
+  let raw = scoreOf(answer.confidence_score);
   if (answer.critical?.capped) raw = Math.min(raw, CRITICAL_UNCHECKED_SCORE);
   return answer.findings.some((f) => isBlocking(f, lines)) ? Math.min(raw, 2) : raw;
 }

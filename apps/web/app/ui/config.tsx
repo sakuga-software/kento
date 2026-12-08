@@ -26,6 +26,7 @@ import { describedBy, FieldMessage, ResetForm, VersionFields, versionLine as sha
 import { moneyInput, usd, when } from './format.ts'
 import { AlertIcon, CheckIcon } from './icons.tsx'
 import { AssignmentTab, type AssignmentTabProps } from './assignment.tsx'
+import { RESCORE_CHOICES } from './rescore-choices.ts'
 import { RulesList, type RuleFormState, type RuleNotice } from './rules.tsx'
 import { Shell, type PageFrame } from './shell.tsx'
 
@@ -184,6 +185,7 @@ export function ConfigPage(handle: Handle<ConfigPageProps>) {
               trigger={resolved.trigger}
               paths={resolved.paths}
               cap={resolved.monthlyCapUsd}
+              rescore={resolved.rescore}
               spent={view.spentThisMonthUsd}
               trustedBots={view.trustedBots}
               ctx={ctx}
@@ -452,6 +454,7 @@ interface TriggerTabProps {
   trigger: Resolved<Trigger>
   paths: Resolved<string[]>
   cap: Resolved<number | null>
+  rescore: Resolved<boolean>
   spent: number
   trustedBots: string[]
   ctx: FormContext
@@ -459,7 +462,7 @@ interface TriggerTabProps {
 
 function TriggerTab(handle: Handle<TriggerTabProps>) {
   return () => {
-    let { trigger, paths, cap, spent, trustedBots, ctx } = handle.props
+    let { trigger, paths, cap, rescore, spent, trustedBots, ctx } = handle.props
     let form = (field: ConfigField) => (ctx.form?.field === field ? ctx.form : null)
     let triggerForm = form('trigger')
     let pathsForm = form('paths')
@@ -635,6 +638,8 @@ function TriggerTab(handle: Handle<TriggerTabProps>) {
           )}
         </section>
 
+        <RescoreCard rescore={rescore} ctx={ctx} />
+
         <section class="card config-card" aria-labelledby="rights-title">
           <header class="config-card-head">
             <h2 class="section-title" id="rights-title">
@@ -666,6 +671,65 @@ function TriggerTab(handle: Handle<TriggerTabProps>) {
           </dl>
         </section>
       </div>
+    )
+  }
+}
+
+/** KNT-213. Whether a `reject` that dismisses a finding re-scores the last review (KNT-212). */
+function RescoreCard(handle: Handle<{ rescore: Resolved<boolean>; ctx: FormContext }>) {
+  return () => {
+    let { rescore, ctx } = handle.props
+    let mine = ctx.form?.field === 'rescore' ? ctx.form : null
+    let selected = mine?.values.rescore ?? (rescore.value ? 'on' : 'off')
+    return (
+      <section class="card config-card" aria-labelledby="rescore-title">
+        <header class="config-card-head">
+          <h2 class="section-title" id="rescore-title">
+            Score after a reject
+          </h2>
+          <SourceTag source={rescore.source} />
+        </header>
+        {ctx.admin ? (
+          <>
+            <form method="post" action={routes.repoConfigSave.href({ id: ctx.repoId })}>
+              <Hidden ctx={ctx} field="rescore" />
+              <FormErrors errors={mine?.errors ?? {}} />
+              <fieldset class="field" aria-describedby={mine?.errors.rescore ? 'rescore-error' : undefined}>
+                <legend class="visually-hidden">Score after a reject</legend>
+                {RESCORE_CHOICES.map((choice) => (
+                  <Choice
+                    type="radio"
+                    name="rescore"
+                    value={choice.value}
+                    checked={choice.value === selected}
+                    autoFocus={mine?.errors.rescore && choice.value === radioFocus(selected, ['on', 'off']) ? true : undefined}
+                    label={
+                      <>
+                        <strong>{choice.title}</strong>. {choice.text}
+                      </>
+                    }
+                  />
+                ))}
+                {mine?.errors.rescore ? (
+                  <p class="field-error" id="rescore-error">
+                    {mine.errors.rescore}
+                  </p>
+                ) : null}
+              </fieldset>
+              <Button variant="primary" type="submit">
+                {rescore.source === 'repo' ? 'Save' : 'Set here'}
+                <span class="visually-hidden"> the score after a reject</span>
+              </Button>
+            </form>
+            {rescore.source === 'repo' ? <RepoReset ctx={ctx} field="rescore" label="the score after a reject" /> : null}
+          </>
+        ) : (
+          <p>
+            <strong>{RESCORE_CHOICES.find((c) => c.value === (rescore.value ? 'on' : 'off'))!.title}</strong>.{' '}
+            {RESCORE_CHOICES.find((c) => c.value === (rescore.value ? 'on' : 'off'))!.text}
+          </p>
+        )}
+      </section>
     )
   }
 }

@@ -223,6 +223,16 @@ thread to answer, it clones nothing and calls no model.
 A runner of an earlier release that sends no `kinds` gets review jobs only. Deploy `web` first, then
 the runners; the resolve jobs wait in the queue meanwhile.
 
+## Rescore jobs
+
+KNT-212. A runner of this release also claims `rescore` jobs. A `reject` that dismisses a finding
+queues one, at the level `lite`: it holds the last review, its open findings and the findings
+dismissed since, with their causes. The runner clones the pull request, reads the code around each
+dismissed finding, calls the model once, and sends a score within the bounds of the engine. The
+service bounds it again before it changes the label, the block and the check. A runner of an earlier
+release never claims the kind: the service cancels a `rescore` that no runner claims within 10
+minutes, and the log says `job.rescore_expired`.
+
 ## Publish a release
 
 For the maintainers of `sakuga-software/kento`. A tag `vX.Y.Z` starts the Release workflow

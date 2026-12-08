@@ -443,6 +443,26 @@ export function notReviewedLines(skipped: readonly string[], model: readonly str
   return kept.map((k) => k.text);
 }
 
+/**
+ * KNT-212. The body of the pull request with the score of its block changed to `value`: the text and
+ * the gauge of its title. Null when the body holds no block of the commit `head`: a later review
+ * wrote its own block, and this one is not changed.
+ */
+export function withBlockScore(body: string, head: string, value: number): string | null {
+  const start = body.indexOf(BLOCK_START);
+  const end = body.indexOf(BLOCK_END);
+  if (start === -1 || end < start) return null;
+  const block = body.slice(start, end);
+  if (!block.includes(`/commit/${head})`)) return null;
+  const changed = block.replace(/<h2>[^\n]*<\/h2>/, (title) =>
+    title
+      .replace(/Confidence score: [1-5]\/5/, `Confidence score: ${value}/5`)
+      .replace(/gauge-[1-5]([-.])/g, `gauge-${value}$1`)
+      .replace(/alt="[1-5]\/5"/, `alt="${value}/5"`),
+  );
+  return body.slice(0, start) + changed + body.slice(end);
+}
+
 /** The body of the pull request with the block of the review at its end, in place of the earlier one. */
 export function withBlock(body: string, block: string): string {
   const start = body.indexOf(BLOCK_START);

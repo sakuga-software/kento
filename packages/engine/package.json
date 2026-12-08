@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./findings": "./src/findings.ts",
+    "./rescore": "./src/rescore.ts",
     "./fingerprint": "./src/fingerprint.ts",
     "./levels": "./src/levels.ts",
     "./render": "./src/render.ts",

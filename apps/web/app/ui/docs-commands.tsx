@@ -110,7 +110,12 @@ function commands(): Command[] {
         { where: 'In the thread of the finding, with its id (optional)', code: mention('reject #3cf454 <cause>') },
       ],
       who: WRITERS,
-      cost: <>No model call: the command costs nothing.</>,
+      cost: (
+        <>
+          No model call for the dismissal. When the last review is of the last commit, one short call to the <code>lite</code> model scores it
+          again, paid by the token like a resolution.
+        </>
+      ),
       now: (
         <>
           The finding becomes <code>dismissed</code> with its cause. When the finding has a thread, Kentō replies in it and resolves it. If
@@ -118,7 +123,12 @@ function commands(): Command[] {
           stays open, Kentō dismisses that request. The id is the one in the list of findings, at the end of the description of the PR. In a
           thread, an id is optional: it must be the id of the finding of that thread, and Kentō refuses the id of another finding. A finding
           that the reviews no longer see (<code>stale</code>) can be dismissed too. Kentō refuses a finding that is already{' '}
-          <code>fixed</code>.
+          <code>fixed</code>. Then a runner reads the cause and the code around the finding, and Kentō can raise the score of the last
+          review: the label, the score in the description and the check change, and one reply in the thread says why (
+          <code>Score 2/5 → 4/5: …</code>). The score never goes down, never goes above the score of that review before its caps, and stays
+          at 2 at most while a blocking finding is open. If the cause does not hold, or a review of the PR is already queued, the score
+          does not change and Kentō posts nothing. An admin can turn this off for the organization (Settings, Default values) or for
+          one repo (Config, Trigger): the reject then only dismisses the finding.
         </>
       ),
       next: (

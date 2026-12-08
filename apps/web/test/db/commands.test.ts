@@ -420,6 +420,158 @@ describe('commands in the comments of a pull request', () => {
       assert.equal(posted.state, 'DISMISSED')
     })
 
+    describe('rescore (KNT-212)', () => {
+      const blocker = {
+        path: 'src/sum.ts', start_line: 4, line: 4, severity: 'major', category: 'bug', confidence: 90,
+        title: 'The sum subtracts', scenario: 'sum(1, 2) gives -1.', fix: 'a + b', suggestion: '',
+        anchor: 4, blocking: true, suggestion_range: null,
+      }
+      const minor = { ...blocker, line: 8, start_line: 8, anchor: 8, severity: 'minor', confidence: 80, title: 'A loose name', blocking: false }
+
+      /** A review of 2/5 published on HEAD, with a blocking finding and a minor one: their rows, by title. */
+      async function publishedReview(rawScore: number | null = 4) {
+        fake.state.canResolve = true
+        fake.state.commits[HEAD] = 'fix(sum): add the numbers'
+        await say('@kento-review review heavy')
+        let { job, token } = await claim()
+        let payload = { ...review(), score: 2, verdict: 'REQUEST_CHANGES', findings: [blocker, minor], ...(rawScore !== null ? { rawScore, scoreCap: null } : {}) }
+        assert.equal((await call(`/api/runner/jobs/${job.id}/result`, token, { outcome: 'done', attempt: job.attempt, review: payload })).status, 204)
+        assert.equal((await publisher().publishPending())[0]?.kind, 'published')
+        let rows = await database.sql<{ id: string; key: string; title: string; commentId: number }[]>`
+          select id, key, title, github_comment_id::float8 as "commentId" from findings order by title`
+        return { blocker: rows.find((r) => r.title === blocker.title)!, minor: rows.find((r) => r.title === minor.title)! }
+      }
+
+      async function rejectIn(commentId: number, cause: string) {
+        let command = reviewCommentPayload({ body: `@kento-review reject ${cause}`, inReplyTo: commentId, commentId: ++comment })
+        let response = await router().fetch(signedRequest(command, { event: 'pull_request_review_comment', deliveryId: nextDelivery() }))
+        return response.json()
+      }
+
+      const rescores = () =>
+        database.sql<{ id: string; state: string; level: string; reviewId: string | null; reason: string | null }[]>`
+          select id, state, level, review_id as "reviewId", failure_reason as reason from jobs where kind = 'rescore' order by created_at, id`
+
+      function rescored(job: Job, score: number, holds: { key: string; holds: boolean }[]) {
+        return {
+          outcome: 'rescored',
+          attempt: job.attempt,
+          rescore: {
+            level: 'lite', head: HEAD, model: 'anthropic/claude-haiku-5.5', provider: 'Anthropic', costUsd: 0.001,
+            promptTokens: 900, completionTokens: 60, from: 2, score, sentence: 'The rejected P1 was wrong: the caller negates b.',
+            rejections: holds.map((h) => ({ ...h, why: 'w' })),
+          },
+        }
+      }
+
+      it('R-1. two rejects queue one rescore that reads both; an earlier runner never claims it; the service bounds the score and publishes it once', async () => {
+        let found = await publishedReview()
+        let [stored] = await database.sql<{ id: string; rawScore: number | null }[]>`select id, raw_score as "rawScore" from reviews`
+        assert.equal(stored!.rawScore, 4)
+
+        assert.equal((await rejectIn(found.blocker.commentId, 'false positive: the caller negates b')).outcome, 'dismissed')
+        assert.equal((await rejectIn(found.minor.commentId, 'the name is the one of the spec')).outcome, 'dismissed')
+        let queued = await rescores()
+        assert.equal(queued.length, 1, 'the second reject finds the rescore in the queue')
+        assert.deepEqual({ ...queued[0], id: undefined }, { id: undefined, state: 'queued', level: 'lite', reviewId: stored!.id, reason: null })
+
+        // A runner of an earlier release does not say `rescore`: it never gets the job.
+        assert.equal((await claimWith({ hasProviderKey: true, kinds: ['review', 'resolve'] })).status, 204)
+        let { job, token } = await claimWith({ hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'] })
+        assert.ok(job && job.kind === 'rescore')
+        assert.deepEqual(job.rescore.review, { score: 2, rawScore: 4, scoreCap: null, risk: 'Low.' })
+        assert.deepEqual(job.rescore.rejected.map((f) => f.key).sort(), [found.blocker.key, found.minor.key].sort())
+        assert.equal(job.rescore.rejected.find((f) => f.key === found.blocker.key)!.scenario, blocker.scenario)
+        assert.deepEqual(job.rescore.open, [])
+
+        // The runner says 5; the score of the review before its caps is 4.
+        let result = rescored(job, 5, [{ key: found.blocker.key, holds: true }, { key: found.minor.key, holds: false }])
+        assert.equal((await call(`/api/runner/jobs/${job.id}/result`, token, result)).status, 204)
+        await publisher().publishPending()
+
+        assert.deepEqual(fake.state.pr.labels, ['review: 4/5'])
+        assert.equal(fake.state.checkRuns.at(-1)!.output.title, 'Confidence score: 4/5')
+        assert.match(fake.state.pr.body, /<h2>Kentō · Confidence score: 4\/5/)
+        let replies = fake.repliesTo(found.blocker.commentId).filter((c) => c.body.startsWith('Score '))
+        assert.equal(replies.length, 1)
+        assert.match(replies[0]!.body, /^Score 2\/5 → 4\/5: The rejected P1 was wrong: the caller negates b\.\n\n<!-- kento:rescore [0-9a-f-]{36} -->$/)
+        let [after] = await database.sql<{ score: number; rescoredFrom: number | null; resultScore: number }[]>`
+          select score, rescored_from as "rescoredFrom", (result->>'score')::int as "resultScore" from reviews where id = ${stored!.id}`
+        assert.deepEqual({ ...after }, { score: 4, rescoredFrom: 2, resultScore: 4 })
+
+        let writes = () => fake.state.calls.filter((c) => c.method !== 'GET' && !c.path.endsWith('/access_tokens')).length
+        let written = writes()
+        await publisher().publishPending()
+        assert.equal(writes(), written, 'published once')
+      })
+
+      it('R-2. a rescore whose causes do not hold, or whose review keeps a blocking finding open, changes nothing and posts nothing', async () => {
+        let found = await publishedReview()
+        await rejectIn(found.minor.commentId, 'the name is the one of the spec')
+        let { job, token } = await claimWith({ hasProviderKey: true, kinds: ['rescore'] })
+        assert.ok(job && job.kind === 'rescore')
+        // The blocking finding stays open: the cap of 2 holds whatever the runner says.
+        assert.deepEqual(job.rescore.open.map((f) => f.blocking), [true])
+        let writes = () => fake.state.calls.filter((c) => c.method !== 'GET' && !c.path.endsWith('/access_tokens')).length
+        let before = { writes: writes(), labels: [...fake.state.pr.labels], body: fake.state.pr.body }
+        assert.equal((await call(`/api/runner/jobs/${job.id}/result`, token, rescored(job, 5, [{ key: found.minor.key, holds: true }]))).status, 204)
+        await publisher().publishPending()
+        assert.deepEqual({ writes: writes(), labels: fake.state.pr.labels, body: fake.state.pr.body }, before, 'nothing written on GitHub')
+        let [row] = await database.sql<{ score: number; rescoredFrom: number | null }[]>`select score, rescored_from as "rescoredFrom" from reviews`
+        assert.deepEqual({ ...row }, { score: 2, rescoredFrom: null })
+      })
+
+      it('R-3. no rescore while a review of the pull request is queued: it computes the score again', async () => {
+        let found = await publishedReview()
+        assert.equal((await say('@kento-review review balanced')).body.outcome, 'queued')
+        assert.equal((await rejectIn(found.blocker.commentId, 'false positive')).outcome, 'dismissed')
+        assert.equal((await rescores()).length, 0)
+      })
+
+      it('R-6. KNT-213. an org that turns the rescore off queues none; a repository that turns it on again does', async () => {
+        let found = await publishedReview()
+        await database.sql`update orgs set config = '{"rescore":false}'`
+        assert.equal((await rejectIn(found.blocker.commentId, 'false positive')).outcome, 'dismissed', 'the reject still dismisses the finding')
+        assert.equal((await rescores()).length, 0)
+
+        await database.sql`update repos set config = '{"rescore":true}'`
+        assert.equal((await rejectIn(found.minor.commentId, 'the name is the one of the spec')).outcome, 'dismissed')
+        assert.equal((await rescores()).length, 1, 'the value of the repository wins over the org')
+      })
+
+      it('R-4. a rescore that no runner claims within 10 minutes is cancelled, and a failed one posts nothing', async () => {
+        let found = await publishedReview()
+        await rejectIn(found.blocker.commentId, 'false positive')
+        let [waiting] = await rescores()
+        let store = createRunnerStore(database.sql)
+        await database.sql`update jobs set created_at = now() - interval '9 minutes' where id = ${waiting!.id}`
+        assert.deepEqual((await store.expireLeases()).expired, [])
+        await database.sql`update jobs set created_at = now() - interval '11 minutes' where id = ${waiting!.id}`
+        assert.deepEqual((await store.expireLeases()).expired, [{ id: waiting!.id }])
+        assert.deepEqual((await rescores()).map((j) => [j.state, j.reason]), [['cancelled', 'not claimed within 10 minutes']])
+
+        // A new reject queues a new one; it fails after its last attempt, and the publisher posts nothing.
+        await rejectIn(found.minor.commentId, 'the name is the one of the spec')
+        await database.sql`update jobs set state = 'failed', finished_at = now(), failure_reason = 'the provider failed' where kind = 'rescore' and state = 'queued'`
+        let comments = fake.state.issueComments.length
+        await publisher().publishPending()
+        assert.equal(fake.state.issueComments.length, comments)
+        let [row] = await database.sql<{ noticed: boolean }[]>`select failure_noticed_at is not null as noticed from jobs where kind = 'rescore' and state = 'failed'`
+        assert.equal(row!.noticed, false)
+      })
+
+      it('R-5. a review of a runner of an earlier release has no raw score: the rescore stops at 4', async () => {
+        let found = await publishedReview(null)
+        await rejectIn(found.blocker.commentId, 'false positive')
+        let { job, token } = await claimWith({ hasProviderKey: true, kinds: ['rescore'] })
+        assert.ok(job && job.kind === 'rescore')
+        assert.equal(job.rescore.review.rawScore, null)
+        await call(`/api/runner/jobs/${job.id}/result`, token, rescored(job, 5, [{ key: found.blocker.key, holds: true }]))
+        await publisher().publishPending()
+        assert.deepEqual(fake.state.pr.labels, ['review: 4/5'])
+      })
+    })
+
     it('16. a job of a command that fails gets 😕, once', async () => {
       let { payload } = await say('@kento-review review heavy')
       let { job, token } = await claim()

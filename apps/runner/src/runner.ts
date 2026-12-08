@@ -57,7 +57,7 @@ export async function runLoop(
   // The runner says what it can read in a job, and which provider it calls on its own. An earlier
   // service refuses a claim with these keys: the service is deployed before its runners.
   const ownProvider = deps.config.provider.own;
-  const claim = { hasProviderKey: ownProvider !== null, kinds: ['review', 'resolve'] as JobKind[], features: [...FEATURES], ownProvider };
+  const claim = { hasProviderKey: ownProvider !== null, kinds: ['review', 'resolve', 'rescore'] as JobKind[], features: [...FEATURES], ownProvider };
   const minClaimIntervalMs = deps.minClaimIntervalMs ?? MIN_CLAIM_INTERVAL_MS;
   while (!signal.aborted) {
     try {

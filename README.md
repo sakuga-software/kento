@@ -158,7 +158,7 @@ who can write to the repository, or a trusted bot, can give a command, because a
 | `@kento-review [lite\|balanced\|heavy]` | A review of the current head at that level. `@kento-review` alone is a `lite` review. |
 | `@kento-review heavy force` | The same review, even when the head already has a review at that level. |
 | `@kento-review resolve [lite\|balanced\|heavy]` | The model reads the open review threads with the code at the head, and answers in each thread. Kentō resolves a thread that the code fixed. A thread of a person closes only when its file changed. |
-| `@kento-review reject [#id] <cause>` | Sets a finding aside with its cause, resolves its thread, and lifts the `REQUEST_CHANGES` when no blocking finding is left. The next review reads the cause. |
+| `@kento-review reject [#id] <cause>` | Sets a finding aside with its cause, resolves its thread, and lifts the `REQUEST_CHANGES` when no blocking finding is left. A cheap model then judges the cause, and Kentō can raise the score of the last review, unless the org or the repo turns it off. The next review reads the cause. |
 
 The bot reacts 👀 when it queues the job, 🚀 when the review is published, and 😕 on an error or a
 refused command, with a reply that gives the reason. Kentō does not review a pull request from a

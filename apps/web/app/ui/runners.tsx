@@ -485,7 +485,7 @@ function RunnerRow(
               <span class="mono">
                 {runner.currentJob.repo}#{runner.currentJob.prNumber}
               </span>
-              <span class="hint">{runner.currentJob.kind === 'resolve' ? 'resolve' : 'review'}</span>
+              <span class="hint">{runner.currentJob.kind}</span>
             </span>
           ) : (
             'none'
