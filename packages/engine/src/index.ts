@@ -15,6 +15,7 @@ export { ProviderError, usageLimited } from './providers.ts';
 export { findingKey, type Answer, type Finding, type Usage } from './findings.ts';
 export { askJson } from './model.ts';
 export { RESOLVE_SCHEMA, resolvePack, type OpenThread, type ThreadVerdict } from './resolve.ts';
+export { boundedScore, RESCORE_SCHEMA, rescorePack, type RescoreAnswer } from './rescore.ts';
 export { mergeBase, reviewPullRequest, reviewUnlessUnchanged, type ReviewResult, type UnchangedReview } from './review.ts';
 export { reviewInPasses, type Pass, type PassesResult, type PassReport } from './passes.ts';
 export { isLevel, type Level } from '../../protocol/src/index.ts';

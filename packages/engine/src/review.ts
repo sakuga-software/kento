@@ -2,7 +2,7 @@
 import { answeredSection, dropRefuted, refutedThreadIds, type AnsweredThread } from './answered.ts';
 import { fingerprint } from './fingerprint.ts';
 import { changedFiles, criticality, criticalSection, namesChecks, areasText, type CheckContext, type Criticality } from './critical.ts';
-import { anchor, answerSchema, toConsider, changedLines, deeperReview, diagram, hunkLines, isBlocking, score, shownPatch, suggestionRange, verdict, type Answer, type ChangedLines, type CriticalReview, type Finding, type HunkLines, type Usage } from './findings.ts';
+import { anchor, answerSchema, toConsider, changedLines, CRITICAL_UNCHECKED_SCORE, deeperReview, diagram, hunkLines, isBlocking, score, scoreOf, shownPatch, suggestionRange, verdict, type Answer, type ChangedLines, type CriticalReview, type Finding, type HunkLines, type Usage } from './findings.ts';
 import { git } from './git.ts';
 import { checkMissingNames } from './imports.ts';
 import { moveUnreadPremises } from './premise.ts';
@@ -152,6 +152,13 @@ export type ReviewResult = {
   moved?: ReviewedFinding[];
   /** KNT-154. The change is critical, and whether the review named what it checked; null otherwise. */
   critical: CriticalReview | null;
+  /** KNT-212. The score after the floors and before the caps: a `rescore` never gives more. */
+  rawScore: number;
+  /**
+   * KNT-212. The highest score that the cap of a critical change (KNT-154) and the cap of the files
+   * of logic not read (KNT-166) allow, or null when neither applies. A `rescore` keeps it.
+   */
+  scoreCap: number | null;
 };
 
 /** REV-89. A head whose input is the one of the last review: no model call. */
@@ -520,7 +527,9 @@ export function finishReview<F extends Finding>(
   // KNT-166. Last, after the floors: a review that did not read a file of logic says so, and its score
   // cannot pass what it read.
   const said = Number(answer.confidence_score) || 0;
+  const rawScore = scoreOf(said);
   const cap = applyCoverage(answer, coverage);
+  const caps = [cap, critical?.capped ? CRITICAL_UNCHECKED_SCORE : null].filter((c): c is number => c !== null);
   if (cap !== null && said > cap) log(`score capped at ${cap}: the model said ${said}, and the review did not read ${coverage!.logic.length} changed file${coverage!.logic.length === 1 ? '' : 's'} of logic`);
   const reviewed = (f: F) => ({ ...f, anchor: anchor(f, lines), blocking: isBlocking(f, lines), suggestion_range: null, fingerprint: fingerprint(f, fileAt(f.path)) });
   const findings = answer.findings.map(({ patch: given, ...f }) => {
@@ -571,6 +580,8 @@ export function finishReview<F extends Finding>(
     coverage: coverage ?? null,
     moved: moved.map(({ patch: _patch, ...f }) => reviewed(f as F)) as (ReviewedFinding & F)[],
     critical,
+    rawScore,
+    scoreCap: caps.length ? Math.min(...caps) : null,
   };
 }
 

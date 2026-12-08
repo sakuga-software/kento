@@ -323,6 +323,21 @@ describe('the settings of the org (REV-13)', () => {
     assert.deepEqual(rows[ORG.id]!.config, { level: 'balanced' })
   })
 
+  it('KNT-213. turns the score after a reject off for the repos, then "Back to the Kentō value" turns it on again', async () => {
+    let { request, signIn, rows } = setup()
+    let { cookie, csrf } = await signIn(OCTOCAT)
+    let html = await (await request('/settings', { cookie })).text()
+    assert.match(html, /name="rescore" value="on" checked/)
+    assert.equal((await request('/settings/org', { cookie, form: { _csrf: csrf, version: '0', field: 'rescore', rescore: 'off' } })).status, 303)
+    assert.deepEqual(rows[ORG.id]!.config, { rescore: false })
+    html = await (await request('/settings', { cookie })).text()
+    assert.match(html, /name="rescore" value="off" checked/)
+    assert.match(html, /Back to the Kentō value<span class="visually-hidden"> for the score after a reject/)
+    let reset = await request('/settings/org/reset', { cookie, form: { _csrf: csrf, version: '1', field: 'rescore' } })
+    assert.equal(reset.headers.get('Location'), '/settings?org=reset&v=2#defaults')
+    assert.deepEqual(rows[ORG.id]!.config, {})
+  })
+
   it('refuses a model of a provider that the org does not have', async () => {
     let { request, signIn, saves } = setup()
     let { cookie, csrf } = await signIn(OCTOCAT)

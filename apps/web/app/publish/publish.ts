@@ -1143,7 +1143,7 @@ export const LABEL_DESCRIPTION = `${BY} confidence score (5: ready to merge)`
  * One label `review: N/5` on the pull request, created on the first use in a repository. A label with
  * another description gets this one: an earlier release wrote it in French.
  */
-async function setScoreLabel(github: GitHub, repo: string, pr: number, value: number) {
+export async function setScoreLabel(github: GitHub, repo: string, pr: number, value: number) {
   let label = `${LABEL_PREFIX}${value}/5`
   let path = `${repo}/labels/${encodeURIComponent(label)}`
   let existing: { description?: string | null } | null = null

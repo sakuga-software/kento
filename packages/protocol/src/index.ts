@@ -117,8 +117,11 @@ export const isProviderKind = (value: unknown): value is ProviderKind => isOneOf
  * - `reverses`: a finding of the result can carry `reverses`, the key of the earlier finding whose
  *   fix it asks to undo (KNT-167). A service of an earlier release refuses the claim of this
  *   feature, and so never receives the field.
+ * - `raw-score`: a review can carry `rawScore` and `scoreCap` (KNT-212), which bound the score that a
+ *   `rescore` job gives. A service of an earlier release refuses the claim of this feature, and so
+ *   never receives the fields.
  */
-export const FEATURES = ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses'] as const;
+export const FEATURES = ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** Where the cost of a call comes from: the provider, the price table, a free local model, or nowhere (0). */
@@ -158,8 +161,11 @@ export const parseRegisterResponse = (value: unknown): Checked<RegisterResponse>
 
 // --- Claim ------------------------------------------------------------------------------------
 
-/** What a job does: review a pull request, or answer and resolve its open review threads. */
-export const JOB_KINDS = ['review', 'resolve'] as const;
+/**
+ * What a job does: review a pull request, answer and resolve its open review threads, or (KNT-212)
+ * score the last review again after a person rejected one of its findings.
+ */
+export const JOB_KINDS = ['review', 'resolve', 'rescore'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 /** A job `resolve` holds at most this many threads, as the Action. */
@@ -193,6 +199,47 @@ export type ResolveThread = { id: string; path: string; line: number | null; com
  * this head. The runner gives both back in its result, for the summary comment.
  */
 export type ResolveInput = { threads: ResolveThread[]; open: number; waiting: number };
+
+/** KNT-212. A job `rescore` holds at most this many rejected findings, and this many open findings. */
+export const MAX_RESCORE_REJECTED = 20;
+export const MAX_RESCORE_OPEN = 100;
+
+/**
+ * KNT-212. A finding of the review of a job `rescore` that is still open. `blocking`: the review
+ * marked it blocking, so the score stays at 2 at most.
+ */
+export type RescoreOpenFinding = { path: string; line: number; severity: Severity; confidence: number; title: string; blocking: boolean };
+
+/**
+ * KNT-212. A finding of the review that a person dismissed since the review, with the text of the
+ * finding and the cause that the person wrote. `key`: its key, which the result names.
+ */
+export type RescoreRejectedFinding = {
+  key: string;
+  path: string;
+  line: number;
+  severity: Severity;
+  title: string;
+  scenario: string;
+  fix: string;
+  reason: string;
+};
+
+/**
+ * KNT-212. What a job `rescore` reads: the last review of Kentō at the head, its findings still open,
+ * and the findings that a person rejected since it.
+ *
+ * - `review.score`: the score that the reader sees now. The new score is never lower.
+ * - `review.rawScore`: the score of the review before its caps, or null for a review of a runner of
+ *   an earlier release. The new score is never higher.
+ * - `review.scoreCap`: the highest score that the caps of the review allow apart from a blocking
+ *   finding (a critical change, KNT-154; files of logic not read, KNT-166), or null for none.
+ */
+export type RescoreInput = {
+  review: { score: number; rawScore: number | null; scoreCap: number | null; risk: string };
+  open: RescoreOpenFinding[];
+  rejected: RescoreRejectedFinding[];
+};
 
 /**
  * A provider that the job may call, with the feature `providers`.
@@ -379,7 +426,8 @@ export type JobEarlier = { findings: EarlierFinding[]; last: { head: string; sco
  */
 export type Job =
   | (JobBase & { kind: 'review'; threads?: ResolveThread[]; reuse?: JobReuse | null; rejected?: RejectedFinding[]; earlier?: JobEarlier; reviewed?: string | null })
-  | (JobBase & { kind: 'resolve'; resolve: ResolveInput });
+  | (JobBase & { kind: 'resolve'; resolve: ResolveInput })
+  | (JobBase & { kind: 'rescore'; rescore: RescoreInput });
 
 const claimRequest = obj({
   hasProviderKey: bool,
@@ -530,6 +578,28 @@ export const parseReviewFinding = (value: unknown): Checked<ReviewFinding> => ru
 export const parseSettledFinding = (value: unknown): Checked<JobDelta['settled'][number]> => run(settledFinding, value) as Checked<JobDelta['settled'][number]>;
 const diffHash = str({ max: 16, pattern: DIFF_HASH });
 const reuseKey = str({ max: 64, pattern: REUSE_KEY });
+const score = int({ min: 1, max: 5 });
+const rescoreInput = obj({
+  review: obj({ score, rawScore: nullable(score), scoreCap: nullable(score), risk: text(5_000) }),
+  open: arr(
+    obj({ path: str({ min: 1, max: 1000 }), line, severity: oneOf(SEVERITIES), confidence: num({ min: 0, max: 100 }), title: text(1000), blocking: bool }),
+    { max: MAX_RESCORE_OPEN },
+  ),
+  rejected: arr(
+    obj({
+      key: str({ max: 12, pattern: FINDING_KEY_PATTERN }),
+      path: str({ min: 1, max: 1000 }),
+      line,
+      severity: oneOf(SEVERITIES),
+      title: text(1000),
+      scenario: text(20_000),
+      fix: text(20_000),
+      // REASON_MAX of the service (apps/web/app/findings/store.ts).
+      reason: str({ max: 500 }),
+    }),
+    { max: MAX_RESCORE_REJECTED },
+  ),
+});
 const job = tagged('kind', {
   review: obj({
     ...jobBase,
@@ -552,6 +622,11 @@ const job = tagged('kind', {
     ...jobBase,
     kind: oneOf(['resolve'] as const),
     resolve: obj({ threads: arr(resolveThread, { max: MAX_RESOLVE_THREADS }), open: count, waiting: count }),
+  }),
+  rescore: obj({
+    ...jobBase,
+    kind: oneOf(['rescore'] as const),
+    rescore: rescoreInput,
   }),
 });
 
@@ -680,6 +755,16 @@ export type ReviewPayload = {
    * of that limit when the provider gave it.
    */
   fellBack?: { from: string; resetAt: string | null };
+  /**
+   * KNT-212, with the feature `raw-score`: the score after the floors and before the caps (a critical
+   * change, files of logic not read, a blocking finding). A `rescore` never gives more.
+   */
+  rawScore?: number;
+  /**
+   * KNT-212, with the feature `raw-score`: the highest score that the caps of a critical change
+   * (KNT-154) and of files of logic not read (KNT-166) allow. Null: no such cap.
+   */
+  scoreCap?: number | null;
 };
 
 /**
@@ -714,12 +799,36 @@ export type ResolvePayload = {
 };
 
 /**
+ * KNT-212. The answer of a job `rescore`. `from`: the score of the review that the job read. `score`:
+ * the new score, within the bounds of the engine (packages/engine/src/rescore.ts). `sentence`: why,
+ * for the reply in the thread. `rejections`: for each rejected finding (its key), whether its cause
+ * holds, and why.
+ */
+export type RescorePayload = {
+  level: Level;
+  head: string;
+  model: string;
+  provider: string | null;
+  costUsd: number | null;
+  costSource?: CostSource;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  from: number;
+  score: number;
+  sentence: string;
+  rejections: { key: string; holds: boolean; why: string }[];
+  /** KNT-161. As `ReviewPayload.fellBack`: the fallback provider answered. */
+  fellBack?: { from: string; resetAt: string | null };
+};
+
+/**
  * `providerStatus`, with the feature `providers`: the HTTP status of the provider when the model
  * call failed on it (401 or 403: the provider refused the key). Null when the failure is elsewhere.
  */
 export type ResultRequest =
   | { outcome: 'done'; attempt: number; review: ReviewPayload }
   | { outcome: 'resolved'; attempt: number; resolve: ResolvePayload }
+  | { outcome: 'rescored'; attempt: number; rescore: RescorePayload }
   | { outcome: 'unchanged'; attempt: number; unchanged: UnchangedPayload }
   | { outcome: 'failed'; attempt: number; reason: string; providerStatus?: number | null };
 
@@ -751,6 +860,8 @@ const review = obj({
   questions: optional(arr(obj({ path: text(1000), question: text(2000) }), { max: 20 })),
   moved: optional(arr(finding, { max: 100 })),
   fellBack: optional(obj({ from: str({ min: 1, max: 36, pattern: PROVIDER_ID }), resetAt: nullable(isoDate) })),
+  rawScore: optional(score),
+  scoreCap: optional(nullable(score)),
 });
 const resultRequest = tagged('outcome', {
   done: obj({ outcome: oneOf(['done'] as const), attempt, review }),
@@ -773,6 +884,25 @@ const resultRequest = tagged('outcome', {
         obj({ id: str({ min: 1, max: 100 }), verdict: oneOf(THREAD_VERDICTS), reply: text(10_000), changed: nullable(bool) }),
         { max: MAX_RESOLVE_THREADS },
       ),
+      fellBack: optional(obj({ from: str({ min: 1, max: 36, pattern: PROVIDER_ID }), resetAt: nullable(isoDate) })),
+    }),
+  }),
+  rescored: obj({
+    outcome: oneOf(['rescored'] as const),
+    attempt,
+    rescore: obj({
+      level: oneOf(LEVELS),
+      head: sha,
+      model: str({ min: 1, max: 200 }),
+      provider: nullable(text(200)),
+      costUsd: nullable(num({ min: 0, max: 9999 })),
+      costSource: optional(oneOf(COST_SOURCES)),
+      promptTokens: tokens,
+      completionTokens: tokens,
+      from: score,
+      score,
+      sentence: text(1000),
+      rejections: arr(obj({ key: str({ max: 12, pattern: FINDING_KEY_PATTERN }), holds: bool, why: text(1000) }), { max: MAX_RESCORE_REJECTED }),
       fellBack: optional(obj({ from: str({ min: 1, max: 36, pattern: PROVIDER_ID }), resetAt: nullable(isoDate) })),
     }),
   }),

@@ -25,7 +25,7 @@ import type postgres from 'postgres'
 
 import type { Db } from '../db/client.ts'
 import { findings, repos } from '../db/schema.ts'
-import { enqueueCommandJob, isRepoEnabled, type CommentCommandMessage, type HandleCommentCommand, type WebhookResult } from '../db/webhook-store.ts'
+import { enqueueCommandJob, enqueueRescoreJob, isRepoEnabled, type CommentCommandMessage, type HandleCommentCommand, type WebhookResult } from '../db/webhook-store.ts'
 import type { MintInstallationToken, TokenPermissions } from '../github/installation-token.ts'
 import { rejectProblem, rejectProblemText, usage, type CommentCommand } from '../github/comment-command.ts'
 import type { CommandPlace } from '../github/events.ts'
@@ -178,7 +178,7 @@ export function createCommandHandler(deps: CommandHandlerDependencies): HandleCo
         return refuse(`reject: finding is ${finding.status}`, `@${message.commenter.login} ${closedText(finding.key)}`)
       }
       // As for the other commands: a pull request closed since the comment gets nothing.
-      let open: { state?: string } = await github.rest('GET', `/repos/${fullName}/pulls/${message.prNumber}`)
+      let open: { state?: string; head?: { sha?: unknown } } = await github.rest('GET', `/repos/${fullName}/pulls/${message.prNumber}`)
       if (open.state !== 'open') return { outcome: 'skipped', reason: 'pull request is closed' }
       await reactWithId(github, fullName, message.commentId, 'eyes', place)
       let rejecting = applyReject({
@@ -221,7 +221,8 @@ export function createCommandHandler(deps: CommandHandlerDependencies): HandleCo
         await clearReaction(github, fullName, message.commentId, 'confused', place)
         await reactWithId(github, fullName, message.commentId, 'rocket', place)
       }
-      log('info', 'command.rejected', { ...fields, findingId: finding.id, reasonLength: command.reason.length, ...result })
+      let rescore = result.changed && typeof open.head?.sha === 'string' ? await queueRescore(deps.db, message, open.head.sha, fields) : null
+      log('info', 'command.rejected', { ...fields, findingId: finding.id, reasonLength: command.reason.length, ...result, rescore })
       return { outcome: result.changed ? 'dismissed' : 'unchanged', findingId: finding.id, dismissedReview: result.dismissedReview }
     }
     if (place.kind === 'thread') return refuse('only reject is read in a review thread', `@${message.commenter.login} ${threadCommandText(command)}`)
@@ -285,6 +286,21 @@ export function createCommandHandler(deps: CommandHandlerDependencies): HandleCo
         return { outcome: 'capped', reason, period: hit.period, spentUsd: hit.spentUsd, capUsd: hit.capUsd, resetsAt: hit.resetsAt.toISOString() }
       }
     }
+  }
+}
+
+/**
+ * KNT-212. Queues the `rescore` of the last review after a `reject` that dismissed a finding. A
+ * failure is logged and never fails the reject: the finding is already dismissed, and the next review
+ * computes the score again. Returns what happened, for the log of the command.
+ */
+async function queueRescore(db: Db, message: CommentCommandMessage, headSha: string, fields: Record<string, unknown>): Promise<string> {
+  try {
+    let queued = await enqueueRescoreJob(db, { githubRepoId: message.repository.githubRepoId, prNumber: message.prNumber, headSha })
+    return queued.outcome === 'skipped' ? `skipped: ${queued.reason}` : `${queued.outcome} ${queued.jobId}`
+  } catch (error) {
+    log('warn', 'command.rescore_not_queued', { ...fields, error: errorMessage(error) })
+    return 'failed'
   }
 }
 

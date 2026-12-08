@@ -167,6 +167,8 @@ test('a job: clone, review by the engine with the stub model, result to the serv
   assert.equal(result.review.head, head);
   assert.equal(result.review.base, git(source, 'merge-base', base, head), 'the diff starts at the merge base with the base branch');
   assert.equal(result.review.score, 2, 'a blocking finding caps the score at 2');
+  // KNT-212. The score before the caps goes with the review: a rescore never gives more.
+  assert.deepEqual({ rawScore: result.review.rawScore, scoreCap: result.review.scoreCap }, { rawScore: 5, scoreCap: null });
   assert.equal(result.review.model, 'anthropic/claude-haiku-5.5');
   assert.equal(result.review.costUsd, 0.0042);
   assert.equal(result.review.findings[0]!.anchor, 2);
@@ -597,6 +599,70 @@ test('KNT-197: a thread that stays open does not count as changed for a change i
   assert.deepEqual(result.resolve.threads.map((t) => [t.id, t.verdict, t.changed]), [['PRRT_caller', 'open', false]]);
 });
 
+// --- rescore (KNT-212) ------------------------------------------------------------------------
+
+/** A model that answers `rescore` with `answer`, and records the packs. */
+function stubRescoreModel(answer: unknown) {
+  const packs: string[] = [];
+  const stub = (async (_url: string, init: RequestInit): Promise<Response> => {
+    const body = JSON.parse(String(init.body));
+    packs.push(body.messages[1].content);
+    return new Response(
+      JSON.stringify({ model: body.model, provider: 'Stub', choices: [{ message: { content: JSON.stringify(answer) } }], usage: { prompt_tokens: 30, completion_tokens: 6, cost: 0.0007 } }),
+    );
+  }) as typeof globalThis.fetch;
+  return { fetch: stub, packs };
+}
+
+function rescoreJob(open: { blocking: boolean }[] = []): Job {
+  return job({
+    kind: 'rescore',
+    rescore: {
+      review: { score: 2, rawScore: 4, scoreCap: null, risk: 'One P1 on the sum.' },
+      open: open.map((o) => ({ path: 'other.ts', line: 1, severity: 'major', confidence: 90, title: 'Other', blocking: o.blocking })),
+      rejected: [{ key: '0123456789ab', path: 'sum.ts', line: 2, severity: 'major', title: 'Subtraction', scenario: 'sum(1, 2) gives -1.', fix: 'a + b', reason: 'The caller negates b.' }],
+    },
+  });
+}
+
+test('KNT-212. a rescore job: the pack of the rejected findings with their code, one model call, and the bounded score', async () => {
+  const { api, results } = fakeApi();
+  const model = stubRescoreModel({ rejections: [{ id: '0123456789ab', holds: true, why: 'The caller negates b.' }, { id: 'ffffffffffff', holds: true, why: 'x' }], score: 5, sentence: 'The rejected P1 was wrong.' });
+  const outcome = await runJob(rescoreJob(), deps(api, model.fetch, RUNNER_KEY));
+
+  assert.equal(outcome, 'done');
+  assert.match(model.packs[0]!, /## Finding 0123456789ab/);
+  assert.match(model.packs[0]!, /^2\| {3}return a - b;$/m);
+  const result = results[0]!;
+  assert.ok(result.outcome === 'rescored');
+  // The model said 5; the score of the review before its caps is 4.
+  assert.deepEqual({ from: result.rescore.from, score: result.rescore.score, sentence: result.rescore.sentence }, { from: 2, score: 4, sentence: 'The rejected P1 was wrong.' });
+  assert.deepEqual(result.rescore.rejections, [{ key: '0123456789ab', holds: true, why: 'The caller negates b.' }]);
+  assert.equal(result.rescore.costUsd, 0.0007);
+  assert.deepEqual(readdirSync(join(root, 'work')), [], 'the clone is removed after the job');
+  assertNoSecretInLogs();
+});
+
+test('KNT-212. a rescore job keeps the cap of 2 while a blocking finding stays open', async () => {
+  const { api, results } = fakeApi();
+  const model = stubRescoreModel({ rejections: [{ id: '0123456789ab', holds: true, why: 'w' }], score: 5, sentence: 's' });
+  await runJob(rescoreJob([{ blocking: true }]), deps(api, model.fetch, RUNNER_KEY));
+  const result = results[0]!;
+  assert.ok(result.outcome === 'rescored');
+  assert.equal(result.rescore.score, 2);
+});
+
+test('KNT-212. a rejection that the model does not judge does not hold, and the log names it', async () => {
+  const { api, results } = fakeApi();
+  const model = stubRescoreModel({ rejections: [], score: 5, sentence: 's' });
+  await runJob(rescoreJob(), deps(api, model.fetch, RUNNER_KEY));
+  const result = results[0]!;
+  assert.ok(result.outcome === 'rescored');
+  assert.equal(result.rescore.score, 2);
+  assert.deepEqual(result.rescore.rejections, []);
+  assert.match(logs.join('\n'), /"event":"job.rejection_without_verdict".*"finding":"0123456789ab"/);
+});
+
 test('a resolve job with no thread to answer clones nothing and calls no model', async () => {
   const { api, results } = fakeApi();
   const model = stubResolveModel();
@@ -624,7 +690,7 @@ test('the runner claims both kinds of job', async () => {
     },
   };
   await runLoop(api, deps(fake.api, stubModel().fetch, RUNNER_KEY), stop.signal);
-  assert.deepEqual(claims[0], { hasProviderKey: true, kinds: ['review', 'resolve'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses'], ownProvider: 'openrouter' });
+  assert.deepEqual(claims[0], { hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score'], ownProvider: 'openrouter' });
 });
 
 // --- providers (REV-11) ------------------------------------------------------------------------
@@ -823,7 +889,7 @@ test('the loop says what it can read and which provider it holds', async () => {
   };
   const model = stubModel();
   await runLoop(api, { ...deps(fakeApi().api, model.fetch), config: { workDir: join(root, 'work'), provider: { kind: 'ollama', baseUrl: undefined, apiKey: null, own: 'ollama' } } }, controller.signal);
-  assert.deepEqual(bodies[0], { hasProviderKey: true, kinds: ['review', 'resolve'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses'], ownProvider: 'ollama' });
+  assert.deepEqual(bodies[0], { hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score'], ownProvider: 'ollama' });
 });
 
 // --- models of the config of the repository (REV-12) -------------------------------------------

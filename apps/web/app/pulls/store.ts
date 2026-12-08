@@ -96,7 +96,7 @@ export interface PullSummary {
   reviews: number
   /** The scores of the two last reviews that count, newest first: R{reviews} and R{reviews - 1}. */
   lastScores: number[]
-  /** The cost of the reviews and of the resolutions of the pull request. Null when none has a cost. */
+  /** The cost of the reviews, the resolutions and the rescores (KNT-212) of the pull request. Null when none has a cost. */
   costUsd: number | null
   byStatus: Record<FindingStatus, number>
   active: PullActiveJob | null
@@ -166,6 +166,7 @@ export function createPullsStore(sql: postgres.Sql): PullsStore {
           lastScores: number[] | null
           reviewsCost: string | null
           resolutionsCost: string | null
+          rescoresCost: string | null
         }[]
       >`
         select repos.full_name as "fullName", installations.github_installation_id::text as "installationId",
@@ -176,7 +177,8 @@ export function createPullsStore(sql: postgres.Sql): PullsStore {
             select score from reviews where repo_id = repos.id and pr_number = ${prNumber} and ${sql.unsafe(countsSql())}
             order by created_at desc, id desc limit 2) s) as "lastScores",
           (select sum(cost_usd)::text from reviews where repo_id = repos.id and pr_number = ${prNumber}) as "reviewsCost",
-          (select sum(cost_usd)::text from resolutions where repo_id = repos.id and pr_number = ${prNumber}) as "resolutionsCost"
+          (select sum(cost_usd)::text from resolutions where repo_id = repos.id and pr_number = ${prNumber}) as "resolutionsCost",
+          (select sum(cost_usd)::text from rescores where repo_id = repos.id and pr_number = ${prNumber}) as "rescoresCost"
         from repos
         join installations on installations.id = repos.installation_id
         left join lateral (
@@ -206,7 +208,7 @@ export function createPullsStore(sql: postgres.Sql): PullsStore {
         order by created_at desc, id desc limit 1`
       let source = last && isOneOf(LEVEL_SOURCES, last.levelSource) ? last.levelSource : null
       let assignment = source === 'rule' ? readJobAssignment(last!.config) : null
-      let costs = [num(row.reviewsCost), num(row.resolutionsCost)].filter((c): c is number => c !== null)
+      let costs = [num(row.reviewsCost), num(row.resolutionsCost), num(row.rescoresCost)].filter((c): c is number => c !== null)
       return {
         target: {
           repoId,

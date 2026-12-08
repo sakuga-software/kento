@@ -60,7 +60,7 @@ describe('migrations', () => {
       where table_schema = 'public' order by table_name`
     assert.deepEqual(
       tables.map((t) => t.table_name),
-      ['accounts', 'assignment_rules', 'feedback', 'feedback_requests', 'finding_events', 'findings', 'github_asks', 'installations', 'invitations', 'jobs', 'memberships', 'org_audit', 'orgs', 'providers', 'pull_authors', 'pull_closures', 'queue_notices', 'repos', 'resolutions', 'reviews', 'rules', 'runner_registrations', 'runners', 'sessions', 'user_prefs', 'users', 'verifications', 'webhook_deliveries'],
+      ['accounts', 'assignment_rules', 'feedback', 'feedback_requests', 'finding_events', 'findings', 'github_asks', 'installations', 'invitations', 'jobs', 'memberships', 'org_audit', 'orgs', 'providers', 'pull_authors', 'pull_closures', 'queue_notices', 'repos', 'rescores', 'resolutions', 'reviews', 'rules', 'runner_registrations', 'runners', 'sessions', 'user_prefs', 'users', 'verifications', 'webhook_deliveries'],
     )
   })
 
@@ -88,7 +88,7 @@ describe('migrations', () => {
   it('applied a second time, changes nothing and keeps every row', async () => {
     await seed(database)
     let before = await counts(database)
-    assert.deepEqual(before, { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 34 })
+    assert.deepEqual(before, { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 35 })
 
     await runMigrations(test.url)
 
@@ -119,7 +119,7 @@ describe('migrations', () => {
       await runMigrations(test.url, next)
       await runMigrations(test.url, next)
 
-      assert.deepEqual(await counts(database), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 35 })
+      assert.deepEqual(await counts(database), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 36 })
       let [repo] = await database.sql<{ full_name: string; note: string }[]>`select full_name, note from repos`
       assert.deepEqual({ ...repo }, { full_name: 'sakuga-software/sakuga-review', note: 'kept' })
     } finally {
@@ -133,7 +133,7 @@ describe('migrations', () => {
     try {
       await Promise.all([runMigrations(other.url), runMigrations(other.url)])
       let [row] = await a.sql<{ applied: number }[]>`select count(*)::int as applied from drizzle.__drizzle_migrations`
-      assert.equal(row!.applied, 34)
+      assert.equal(row!.applied, 35)
     } finally {
       await a.close()
       await other.drop()
@@ -443,6 +443,48 @@ describe('migrations', () => {
     }
   })
 
+  it('0034 adds the kind `rescore` and keeps every row of the release before (KNT-212)', async () => {
+    let other = await createTestDatabase()
+    let earlier = await mkdtemp(path.join(tmpdir(), 'kento-migrations-'))
+    let check = createDatabase(other.url, { max: 1 })
+    try {
+      // The release before: every migration up to 0033.
+      await cp(migrationsFolder, earlier, { recursive: true })
+      let journalPath = path.join(earlier, 'meta', '_journal.json')
+      let journal = JSON.parse(await readFile(journalPath, 'utf8'))
+      journal.entries = journal.entries.filter((entry: { tag: string }) => entry.tag < '0034')
+      await writeFile(journalPath, JSON.stringify(journal))
+      await runMigrations(other.url, earlier)
+      await seed(check)
+
+      await runMigrations(other.url)
+
+      assert.deepEqual(await counts(check), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 35 })
+      let sql = check.sql
+      let [review] = await sql<{ id: string; repoId: string; rawScore: number | null; rescoredFrom: number | null }[]>`
+        select id, repo_id as "repoId", raw_score as "rawScore", rescored_from as "rescoredFrom" from reviews`
+      assert.deepEqual({ rawScore: review!.rawScore, rescoredFrom: review!.rescoredFrom }, { rawScore: null, rescoredFrom: null })
+      let [job] = await sql<{ id: string }[]>`
+        insert into jobs (repo_id, kind, level, pr_number, head_sha, review_id) values (${review!.repoId}, 'rescore', 'lite', 24, 'abc1234', ${review!.id})
+        returning id`
+      await sql`
+        insert into rescores (job_id, review_id, repo_id, pr_number, head_sha, model, from_score, score, result)
+        values (${job!.id}, ${review!.id}, ${review!.repoId}, 24, 'abc1234', 'm', 2, 4, '{}'::jsonb)`
+      await assert.rejects(
+        sql`insert into rescores (job_id, review_id, repo_id, pr_number, head_sha, model, from_score, score, result)
+          values (${job!.id}, ${review!.id}, ${review!.repoId}, 24, 'abc1234', 'm', 2, 6, '{}'::jsonb)`,
+        /rescores_score_range|rescores_job_id_idx/,
+      )
+      // The removal of the review removes its rescore job and its result.
+      await sql`delete from reviews where id = ${review!.id}`
+      assert.deepEqual((await sql`select (select count(*)::int from jobs where kind = 'rescore') as jobs, (select count(*)::int from rescores) as rescores`).map((r) => ({ ...r })), [{ jobs: 0, rescores: 0 }])
+    } finally {
+      await check.close()
+      await rm(earlier, { recursive: true, force: true })
+      await other.drop()
+    }
+  })
+
   it('a failed migration releases the lock for the next attempt', async () => {
     let other = await createTestDatabase()
     let broken = await mkdtemp(path.join(tmpdir(), 'kento-migrations-'))
@@ -458,7 +500,7 @@ describe('migrations', () => {
       let check = createDatabase(other.url, { max: 1 })
       try {
         let [row] = await check.sql<{ applied: number }[]>`select count(*)::int as applied from drizzle.__drizzle_migrations`
-        assert.equal(row!.applied, 34)
+        assert.equal(row!.applied, 35)
       } finally {
         await check.close()
       }
@@ -499,7 +541,7 @@ describe('GET /healthz against Postgres', () => {
     assert.equal(body.status, 'ok')
     assert.equal(body.version, '0.1.0')
     assert.equal(body.database.status, 'ok')
-    assert.equal(body.database.migrations, 34)
+    assert.equal(body.database.migrations, 35)
   })
 
   it('returns 503 when the database was never migrated', async () => {

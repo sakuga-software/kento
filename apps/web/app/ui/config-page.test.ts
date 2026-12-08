@@ -176,6 +176,22 @@ describe('the Config screen of a repository', () => {
     assert.doesNotMatch(levels + trigger, / — /)
   })
 
+  it('KNT-213. turns off the score after a reject that the org turned on, then "Back to the org value" takes it back', async () => {
+    let { request, signIn, rows } = setup({ rescore: true })
+    let { cookie, csrf } = await signIn()
+    let trigger = await (await request(`/repos/${ORCHARD}/config?tab=trigger`, { cookie })).text()
+    assert.match(trigger, /Score after a reject/)
+    assert.match(trigger, /name="rescore" value="on" checked/)
+    assert.equal((await request(`/repos/${ORCHARD}/config`, { cookie, form: { _csrf: csrf, version: '0', field: 'rescore', rescore: 'off' } })).status, 303)
+    assert.deepEqual(rows[ORCHARD]!.config, { rescore: false })
+    trigger = await (await request(`/repos/${ORCHARD}/config?tab=trigger`, { cookie })).text()
+    assert.match(trigger, /name="rescore" value="off" checked/)
+    assert.match(trigger, /Back to the org value<span class="visually-hidden"> for the score after a reject/)
+    assert.equal((await request(`/repos/${ORCHARD}/config/reset`, { cookie, form: { _csrf: csrf, version: '1', field: 'rescore' } })).status, 303)
+    assert.deepEqual(rows[ORCHARD]!.config, {})
+    assert.equal((await request(`/repos/${ORCHARD}/config`, { cookie, form: { _csrf: csrf, version: '2', field: 'rescore', rescore: 'maybe' } })).status, 422)
+  })
+
   it('sends a wrong form back with its values and its errors (422), and writes nothing', async () => {
     let { request, signIn, saves } = setup()
     let { cookie, csrf } = await signIn()

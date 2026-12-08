@@ -8,7 +8,7 @@ import { COST_PERIODS, PERIOD_LABELS, periodQuery, previousLabel, type CostPerio
 import type { CostReport, CostShare } from '../costs/store.ts'
 import { TableChart } from './public/chart.tsx'
 import { costRoutes, pageRoutes as routes, pullRoutes } from '../routes.ts'
-import { count, plural, usdPrecise } from './format.ts'
+import { count, jobTag, plural, usdPrecise } from './format.ts'
 import { Shell, type PageFrame } from './shell.tsx'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -320,7 +320,7 @@ function TopSection(handle: Handle<{ report: CostReport }>) {
                       </a>
                     </th>
                     <td>
-                      <span class="tag">{run.kind === 'resolve' ? 'resolution' : run.level}</span>
+                      <span class="tag">{jobTag(run)}</span>
                     </td>
                     <td class="mono">{run.model ?? '–'}</td>
                     <td class="num">{usdPrecise(run.usd)}</td>
