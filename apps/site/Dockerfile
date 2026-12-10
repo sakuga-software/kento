@@ -5,6 +5,6 @@ COPY src/ src/
 COPY public/ public/
 RUN node build.ts dist
 
-FROM nginx:1.29-alpine
+FROM nginx:1.31.10-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /site/dist/ /usr/share/nginx/html/
