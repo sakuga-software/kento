@@ -643,9 +643,12 @@ describe('the name and the installations of an org', () => {
     await signIn('other')
     let orgs = createOrgsStore(database.sql)
     let checks = await allAdmin()
+    // Read both actors first, so that the two moves start together (oxlint unicorn/no-await-in-promise-methods).
+    let octocatId = await userId('octocat')
+    let otherId = await userId('other')
     let both = await Promise.all([
-      orgs.moveInstallation({ fromOrgId: acme, installationId, to: { name: 'Labs' }, actorUserId: await userId('octocat'), checks, deleteEmpty: false }),
-      orgs.moveInstallation({ fromOrgId: globex, installationId: other!.id, to: { name: 'Labs' }, actorUserId: await userId('other'), checks, deleteEmpty: false }),
+      orgs.moveInstallation({ fromOrgId: acme, installationId, to: { name: 'Labs' }, actorUserId: octocatId, checks, deleteEmpty: false }),
+      orgs.moveInstallation({ fromOrgId: globex, installationId: other!.id, to: { name: 'Labs' }, actorUserId: otherId, checks, deleteEmpty: false }),
     ])
     assert.deepEqual(both.map((o) => o.ok), [true, true])
     assert.deepEqual((await database.sql`select slug from orgs where name = 'Labs' order by slug`).map((r) => r.slug), ['labs', 'labs-2'])
