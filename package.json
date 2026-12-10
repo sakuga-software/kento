@@ -12,7 +12,7 @@
     "test": "pnpm --recursive --if-present test && node --test 'eval/martian/*.test.ts' && .github/scripts/check-changeset.test.sh"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.0.3",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
