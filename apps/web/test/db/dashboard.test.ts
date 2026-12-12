@@ -156,7 +156,7 @@ describe('the dashboard of an org', () => {
     let newer = await job({ state: 'failed', reason: 'newer', pr: 21, createdAgo: '20 minutes', finishedAgo: '10 minutes' })
     let done = await job({ pr: 22 })
     let theirs = await job({ repoId: otherRepo, state: 'failed', reason: 'theirs', finishedAgo: '1 minute', createdAgo: '1 minute' })
-    let failedOfWeek = (s: Awaited<ReturnType<DashboardStore['screen']>>) => s.week.reduce((n, day) => n + day.failed, 0)
+    let failedOfWeek = (s: Awaited<ReturnType<DashboardStore['screen']>>) => s.days.reduce((n, day) => n + day.failed, 0)
     let before = await store.screen(org)
     assert.equal(before.banner?.id, newer)
     assert.deepEqual(before.failures.map((f) => f.id), [newer, older])
@@ -329,7 +329,7 @@ describe('the dashboard of an org', () => {
       let [zone] = await kiritimati<{ tz: string }[]>`select current_setting('TimeZone') as tz`
       assert.equal(zone!.tz, 'Pacific/Kiritimati')
       for (let read of [store, createDashboardStore({ sql: kiritimati, db: drizzle(kiritimati, { schema }) })]) {
-        let { week } = await read.screen(org)
+        let { days: week } = await read.screen(org)
         let [today] = await database.sql<{ day: string }[]>`select to_char(now() at time zone 'utc', 'YYYY-MM-DD') as day`
         let last = week.at(-1)!
         assert.equal(last.day, today!.day)
@@ -358,16 +358,16 @@ describe('the dashboard of an org', () => {
     await job({ state: 'failed', pr: 16, finishedAgo: '1 minute', createdAgo: '1 minute' })
 
     let screen = await store.screen(org)
-    assert.equal(screen.week.length, 7)
+    assert.equal(screen.days.length, 7)
     let [today] = await database.sql<{ day: string }[]>`select to_char(now() at time zone 'utc', 'YYYY-MM-DD') as day`
-    let last = screen.week.at(-1)!
+    let last = screen.days.at(-1)!
     assert.equal(last.day, today!.day)
     // Near midnight UTC, the two reviews can fall on two days: the sum over the week holds either way.
-    let sum = screen.week.reduce((n, d) => n + d.published.lite + d.published.balanced + d.published.heavy, 0)
+    let sum = screen.days.reduce((n, d) => n + d.published.lite + d.published.balanced + d.published.heavy, 0)
     assert.equal(sum, 2)
-    assert.equal(screen.week.reduce((n, d) => n + d.published.heavy, 0), 1)
-    assert.equal(screen.week.reduce((n, d) => n + d.failed, 0), 1)
-    let durations = screen.week.map((d) => d.meanDurationMs).filter((ms) => ms !== null)
+    assert.equal(screen.days.reduce((n, d) => n + d.published.heavy, 0), 1)
+    assert.equal(screen.days.reduce((n, d) => n + d.failed, 0), 1)
+    let durations = screen.days.map((d) => d.meanDurationMs).filter((ms) => ms !== null)
     if (durations.length === 1) assert.ok(Math.abs(durations[0]! - 120_000) < 1000, String(durations[0]))
 
     assert.equal(screen.recent.length, 4)
@@ -375,6 +375,79 @@ describe('the dashboard of an org', () => {
     assert.equal(screen.recent[0]!.publishedAt, null)
     assert.equal(screen.recent[0]!.findings, 3)
     assert.equal(screen.recent[0]!.verdict, 'COMMENT')
+  })
+
+  it('counts today, 7 or 30 days by the period, and the jobs, runners and keys behind the failures (KNT-97)', async () => {
+    let [provider] = await database.sql<{ id: string }[]>`
+      insert into providers (id, org_id, kind, label, runner_held) values (gen_random_uuid(), ${org}, 'ollama', 'Office Ollama', true) returning id`
+    let [second] = await database.sql<{ id: string }[]>`
+      insert into runners (org_id, name, token_hash, last_seen_at) values (${org}, 'kpi-02', 'hash-kpi-02', now()) returning id`
+    try {
+      // Today: one review on the runner of the org with the key of the service, one failure on another runner with a provider.
+      let a = await job({ createdAgo: '10 minutes', startedAgo: '10 minutes', finishedAgo: '9 minutes', runnerId: runner })
+      await review(a, { publishedAgo: '9 minutes', createdAgo: '9 minutes' })
+      await job({ state: 'failed', pr: 13, createdAgo: '5 minutes', finishedAgo: '4 minutes', runnerId: second!.id, providerId: provider!.id })
+      // Twelve days ago: in 30 days only, on the first runner and the key of the service.
+      let old = await job({ pr: 14, createdAgo: '12 days', startedAgo: '12 days', finishedAgo: '12 days', runnerId: runner })
+      await review(old, { publishedAgo: '12 days', createdAgo: '12 days' })
+      await job({ state: 'failed', pr: 15, createdAgo: '12 days', finishedAgo: '12 days', runnerId: runner })
+      // Not ended: not counted. Another org: not counted.
+      await job({ state: 'queued', pr: 16, createdAgo: '1 minute' })
+      await job({ repoId: otherRepo, state: 'failed', pr: 17, createdAgo: '2 minutes', finishedAgo: '1 minute' })
+
+      let sum = (days: { published: { lite: number; balanced: number; heavy: number }; failed: number }[]) => ({
+        published: days.reduce((n, d) => n + d.published.lite + d.published.balanced + d.published.heavy, 0),
+        failed: days.reduce((n, d) => n + d.failed, 0),
+      })
+      let today = await store.screen(org, 'today')
+      assert.equal(today.period, 'today')
+      assert.equal(today.days.length, 1)
+      // Near midnight UTC the review of 9 minutes ago can fall on yesterday: count both ways.
+      let [clock] = await database.sql<{ sameDay: boolean }[]>`
+        select date_trunc('day', now() at time zone 'utc') = date_trunc('day', (now() - interval '10 minutes') at time zone 'utc') as "sameDay"`
+      if (clock!.sameDay) {
+        assert.deepEqual(sum(today.days), { published: 1, failed: 1 })
+        assert.deepEqual(today.jobs, { ended: 2, runners: 2, keys: 2 })
+      }
+
+      let week = await store.screen(org, '7d')
+      assert.equal(week.days.length, 7)
+      assert.deepEqual(sum(week.days), { published: 1, failed: 1 })
+      assert.deepEqual(week.jobs, { ended: 2, runners: 2, keys: 2 })
+      // The default is 7 days.
+      let plain = await store.screen(org)
+      assert.equal(plain.period, '7d')
+      assert.deepEqual(plain.jobs, week.jobs)
+
+      let month = await store.screen(org, '30d')
+      assert.equal(month.days.length, 30)
+      assert.deepEqual(sum(month.days), { published: 2, failed: 2 })
+      assert.deepEqual(month.jobs, { ended: 4, runners: 2, keys: 2 })
+    } finally {
+      await database.sql`delete from jobs`
+      await database.sql`delete from runners where id = ${second!.id}`
+    }
+  })
+
+  it('lists every review of the org by pages of 50, the newest first, and shows the last page for a page after it (KNT-97)', async () => {
+    for (let i = 0; i < 52; i++) {
+      let id = await job({ pr: 100 + i, createdAgo: `${60 - i} minutes`, startedAgo: `${60 - i} minutes`, finishedAgo: `${59 - i} minutes` })
+      await review(id, { createdAgo: `${59 - i} minutes`, publishedAgo: `${59 - i} minutes` })
+    }
+    let other = await job({ repoId: otherRepo, pr: 7, createdAgo: '1 minute' })
+    await review(other, { createdAgo: '1 minute' })
+
+    let page = await store.reviews(org, 1)
+    assert.equal(page.matching, 52)
+    assert.deepEqual(page.window, { page: 1, pages: 2, offset: 0 })
+    assert.equal(page.reviews.length, 50)
+    assert.equal(page.reviews[0]!.prNumber, 151)
+    assert.ok(page.reviews.every((r) => r.repo === 'sakuga-software/app'))
+    let last = await store.reviews(org, 9)
+    assert.deepEqual(last.window, { page: 2, pages: 2, offset: 50 })
+    assert.deepEqual(last.reviews.map((r) => r.prNumber), [101, 100])
+    assert.equal(last.reviews.at(-1)!.findings, 3)
+    assert.deepEqual(await store.reviews(otherOrg, 1).then((p) => p.reviews.map((r) => r.prNumber)), [7])
   })
 
   it('makes the cost of the day the sum of the costs of the day in the database, per provider', async () => {

@@ -35,6 +35,9 @@ function setup(live: LiveOptions = {}, failing = false) {
     async screen() {
       throw new Error('the stream reads only the card')
     },
+    async reviews() {
+      throw new Error('the stream reads only the card')
+    },
     async queueCard(orgId) {
       cards.push(orgId)
       if (failing) throw new Error('database gone')

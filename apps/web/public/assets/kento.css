@@ -3893,6 +3893,20 @@ html:has(.save-bar-live:not([hidden])) {
 .dash-updated {
   color: var(--ink-muted);
 }
+/* KNT-97. The period of the numbers, then "Updated", at the right of the title. */
+.dash-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.dash-meta .segmented-links {
+  margin-bottom: 0;
+}
+.dash-more {
+  margin-top: var(--space-3);
+  text-align: end;
+}
 /* The text changes as the time passes ("Updated at 10:00:00", "Updated 9 s ago", "Updated 59 min
    ago"). It keeps the width of the longest one, so the line never wraps or unwraps on its own and
    the dashboard under it never moves. */
@@ -4286,10 +4300,10 @@ html:has(.save-bar-live:not([hidden])) {
 .dash-review-pr a:hover {
   text-decoration: underline;
 }
-.dash-review-verdict {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+/* KNT-97. A table cell, not a flex box: a flex cell leaves the table, and an empty one (a review
+   with no verdict) drew its border apart from the row. */
+.dash-review-verdict > * + * {
+  margin-left: var(--space-2);
 }
 .dash-unit {
   display: none;
@@ -5180,10 +5194,64 @@ html:has(.save-bar-live:not([hidden])) {
 .pull-last-summary {
   margin-top: var(--space-2);
 }
-.pull-passes {
-  padding: var(--space-3) var(--space-4);
-  border: 1px dashed var(--line-strong);
+/* KNT-97. The seals of the passes: five boxes, the angle above, a vermilion seal when the pass ran,
+   a diagonal when it did not, the seal in alert when it failed. */
+.seals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
+  list-style: none;
+  overflow: hidden;
+}
+.seal {
+  display: grid;
+  grid-template-rows: auto 60px;
+  border-left: 1px solid var(--line-strong);
+}
+.seal:first-child {
+  border-left: 0;
+}
+.seal-name {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  text-align: center;
+}
+.seal-mark {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  justify-self: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid var(--shu);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--paper-raised), inset 0 0 0 3px var(--shu);
+  color: var(--shu);
+  font: 700 var(--text-md) / 1 var(--font-seal);
+}
+.seal-failed .seal-mark {
+  border-style: dashed;
+  box-shadow: none;
+  color: var(--ink-muted);
+  border-color: var(--ink-muted);
+}
+.seal-not-run .seal-mark {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  /* The diagonal of a pass that did not run. */
+  background: linear-gradient(to bottom right, transparent calc(50% - 0.5px), var(--line-strong) calc(50% - 0.5px), var(--line-strong) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+}
+.seals-note {
+  margin-top: var(--space-2);
 }
 /* The stamp: vermilion marks, whatever the verdict ("Vermilion marks, ink acts"). */
 .stamp {

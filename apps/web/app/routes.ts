@@ -18,6 +18,8 @@ export const pageRoutes = route({
   jobRetry: post('/jobs/:id/retry'),
   /** REV-59: "Hide" hides a failure of the dashboard. An admin only. */
   jobDismiss: post('/jobs/:id/dismiss'),
+  /** KNT-97. Every review of the org, newest first, by pages: "All reviews" under the last ones of the dashboard. */
+  reviews: get('/reviews'),
   repos: get('/repos'),
   /** REV-9: an admin enables or disables a repository, or reads GitHub again. */
   repoEnable: post('/repos/:id/enable'),

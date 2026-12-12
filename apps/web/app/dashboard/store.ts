@@ -4,14 +4,14 @@ import { sql as query } from 'drizzle-orm'
 import type { Database } from '../db/client.ts'
 import { orgCapHit, readOrgCosts, type OrgCostsDetail } from '../db/costs.ts'
 import { toDate } from '../db/rows.ts'
+import { pageWindow, type PageWindow } from '../paging.ts'
 import { insertReviewJob } from '../db/webhook-store.ts'
 import { jobConfig, readOverrides, resolveConfig } from '../repo-config/model.ts'
 import { readMoney, type CapPeriod, type OrgCaps } from '../org-settings/model.ts'
 import { QUEUE_STALL_MINUTES } from '../publish/queued.ts'
 import { OFFLINE_SECONDS, ONLINE_SECONDS } from '../runner/admin.ts'
+import { DEFAULT_DASHBOARD_PERIOD, PERIOD_DAYS, type DashboardPeriod } from './period.ts'
 
-/** The days of the chart "Published reviews", today included. */
-export const WEEK_DAYS = 7
 /** The last reviews of the list. */
 export const RECENT_LIMIT = 10
 /** A failure older than this gets no banner. */
@@ -31,6 +31,17 @@ export interface LevelCounts {
   lite: number
   balanced: number
   heavy: number
+}
+
+/**
+ * KNT-97. The jobs that ended over the period of the dashboard, done or failed: what "Failures"
+ * counts its failures out of. `keys` counts the providers of the org that ran them, and the key of the
+ * service once when some of them ran on it (a job of a provider removed since counts as the service).
+ */
+export interface JobsBreakdown {
+  ended: number
+  runners: number
+  keys: number
 }
 
 /** One UTC day of the chart: the reviews published that day, by level, and the jobs that failed. */
@@ -169,7 +180,11 @@ export interface DashboardScreen {
   now: Date
   banner: FailureBanner | null
   failures: FailedJob[]
-  week: DayStats[]
+  /** KNT-97. The period that `days` and `jobs` cover. */
+  period: DashboardPeriod
+  /** The UTC days of the period, the oldest first: today is the last one. */
+  days: DayStats[]
+  jobs: JobsBreakdown
   recent: RecentReview[]
   costs: OrgCostsDetail
   caps: OrgCaps
@@ -211,7 +226,9 @@ export interface RetryTarget {
 
 /** What the dashboard reads, and its writes: "Run again" and "Hide". Every query is for one org. */
 export interface DashboardStore {
-  screen(orgId: string): Promise<DashboardScreen>
+  screen(orgId: string, period?: DashboardPeriod): Promise<DashboardScreen>
+  /** KNT-97. A page of "All reviews" of the org, newest first. A page after the last one gives the last one. */
+  reviews(orgId: string, page: number): Promise<ReviewsPage>
   /** KNT-189. Only the card "Queue and runners": three queries, for the live card. */
   queueCard(orgId: string): Promise<QueueCardView>
   /** The pull request of a failed review job of the org. Null: no such job. */
@@ -227,6 +244,52 @@ export interface DashboardStore {
 
 function num(value: string | number | null): number | null {
   return value === null ? null : Number(value)
+}
+
+/** KNT-97. The page of "All reviews": its reviews, newest first, and its place in the list. */
+export interface ReviewsPage {
+  reviews: RecentReview[]
+  window: PageWindow
+  /** The reviews of the org, of every page. */
+  matching: number
+}
+
+/** The reviews of a page of "All reviews". */
+export const REVIEWS_PAGE = 50
+
+type ReviewRow = {
+  id: string
+  repoId: string
+  repo: string
+  prNumber: number
+  level: Level
+  verdict: string | null
+  score: number
+  findings: number | null
+  costUsd: string | null
+  durationMs: string | null
+  createdAt: Date | string
+  publishedAt: Date | string | null
+}
+
+/** The columns of a review of a list, from `reviews r`, `repos` and `jobs j`. */
+const REVIEW_COLUMNS = `r.id, r.repo_id as "repoId", repos.full_name as repo, r.pr_number as "prNumber", j.level, r.result->>'verdict' as verdict,
+  r.score, jsonb_array_length(case when jsonb_typeof(r.result->'findings') = 'array' then r.result->'findings' else '[]'::jsonb end) as findings,
+  r.cost_usd as "costUsd",
+  extract(epoch from (j.finished_at - j.started_at)) * 1000 as "durationMs",
+  r.created_at as "createdAt", r.published_at as "publishedAt"`
+
+function toRecent(row: ReviewRow): RecentReview {
+  return {
+    ...row,
+    prNumber: Number(row.prNumber),
+    score: Number(row.score),
+    findings: Number(row.findings ?? 0),
+    costUsd: num(row.costUsd),
+    durationMs: row.durationMs === null ? null : Math.round(Number(row.durationMs)),
+    createdAt: toDate(row.createdAt),
+    publishedAt: toDate(row.publishedAt),
+  }
 }
 
 export function createDashboardStore({ sql, db }: Pick<Database, 'sql' | 'db'>): DashboardStore {
@@ -332,13 +395,13 @@ export function createDashboardStore({ sql, db }: Pick<Database, 'sql' | 'db'>):
     return null
   }
 
-  async function week(orgId: string): Promise<DayStats[]> {
+  async function days(orgId: string, count: number): Promise<DayStats[]> {
     let rows = await sql<
       { day: string; lite: string; balanced: string; heavy: string; failed: string; meanMs: string | null }[]
     >`
       with days as (
         select generate_series(
-          date_trunc('day', now() at time zone 'utc') - ${`${WEEK_DAYS - 1} days`}::interval,
+          date_trunc('day', now() at time zone 'utc') - ${`${count - 1} days`}::interval,
           date_trunc('day', now() at time zone 'utc'),
           interval '1 day'
         ) as day
@@ -379,28 +442,20 @@ export function createDashboardStore({ sql, db }: Pick<Database, 'sql' | 'db'>):
     }))
   }
 
+  /** KNT-97. The jobs that ended since the first of the `count` UTC days, done or failed. */
+  async function jobs(orgId: string, count: number): Promise<JobsBreakdown> {
+    let [row] = await sql<{ ended: string; runners: string; keys: string }[]>`
+      select count(*) as ended, count(distinct j.runner_id) as runners,
+        count(distinct coalesce(j.provider_id::text, 'service')) as keys
+      from jobs j join repos on repos.id = j.repo_id
+      where repos.org_id = ${orgId} and j.state in ('done', 'failed')
+        and j.finished_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc' - ${`${count - 1} days`}::interval`
+    return { ended: Number(row?.ended ?? 0), runners: Number(row?.runners ?? 0), keys: Number(row?.keys ?? 0) }
+  }
+
   async function recent(orgId: string): Promise<RecentReview[]> {
-    let rows = await sql<
-      {
-        id: string
-        repoId: string
-        repo: string
-        prNumber: number
-        level: Level
-        verdict: string | null
-        score: number
-        findings: number | null
-        costUsd: string | null
-        durationMs: string | null
-        createdAt: Date | string
-        publishedAt: Date | string | null
-      }[]
-    >`
-      select r.id, r.repo_id as "repoId", repos.full_name as repo, r.pr_number as "prNumber", j.level, r.result->>'verdict' as verdict,
-        r.score, jsonb_array_length(case when jsonb_typeof(r.result->'findings') = 'array' then r.result->'findings' else '[]'::jsonb end) as findings,
-        r.cost_usd as "costUsd",
-        extract(epoch from (j.finished_at - j.started_at)) * 1000 as "durationMs",
-        r.created_at as "createdAt", r.published_at as "publishedAt"
+    let rows = await sql<ReviewRow[]>`
+      select ${sql.unsafe(REVIEW_COLUMNS)}
       from repos
       -- The last reviews of each repository through reviews_repo_created_at_idx, then the last of all.
       cross join lateral (
@@ -410,16 +465,7 @@ export function createDashboardStore({ sql, db }: Pick<Database, 'sql' | 'db'>):
       where repos.org_id = ${orgId}
       order by r.created_at desc
       limit ${RECENT_LIMIT}`
-    return rows.map((row) => ({
-      ...row,
-      prNumber: Number(row.prNumber),
-      score: Number(row.score),
-      findings: Number(row.findings ?? 0),
-      costUsd: num(row.costUsd),
-      durationMs: row.durationMs === null ? null : Math.round(Number(row.durationMs)),
-      createdAt: toDate(row.createdAt),
-      publishedAt: toDate(row.publishedAt),
-    }))
+    return rows.map(toRecent)
   }
 
   async function queue(orgId: string): Promise<DashboardScreen['queue']> {
@@ -621,18 +667,35 @@ export function createDashboardStore({ sql, db }: Pick<Database, 'sql' | 'db'>):
   }
 
   return {
+    async reviews(orgId, page) {
+      let [count] = await sql<{ n: string }[]>`
+        select count(*) as n from reviews r join repos on repos.id = r.repo_id where repos.org_id = ${orgId}`
+      let matching = Number(count?.n ?? 0)
+      let window = pageWindow(page, matching, REVIEWS_PAGE)
+      let rows = await sql<ReviewRow[]>`
+        select ${sql.unsafe(REVIEW_COLUMNS)}
+        from reviews r
+        join repos on repos.id = r.repo_id
+        join jobs j on j.id = r.job_id
+        where repos.org_id = ${orgId}
+        order by r.created_at desc, r.id desc
+        limit ${REVIEWS_PAGE} offset ${window.offset}`
+      return { reviews: rows.map(toRecent), window, matching }
+    },
+
     async queueCard(orgId) {
       let [clock] = await sql<{ now: Date | string }[]>`select now() as now`
       let [queueView, runnerViews] = await Promise.all([queue(orgId), runners(orgId)])
       return { now: toDate(clock!.now), queue: queueView, runners: runnerViews.list, runnerCounts: runnerViews.counts }
     },
 
-    async screen(orgId) {
+    async screen(orgId, period = DEFAULT_DASHBOARD_PERIOD) {
       let [clock] = await sql<{ now: Date | string }[]>`select now() as now`
       let failed = await failures(orgId)
-      let [bannerView, weekView, recentView, costs, caps, queueView, runnerViews, workflow, setupView, stallView] = await Promise.all([
+      let [bannerView, daysView, jobsView, recentView, costs, caps, queueView, runnerViews, workflow, setupView, stallView] = await Promise.all([
         banner(failed),
-        week(orgId),
+        days(orgId, PERIOD_DAYS[period]),
+        jobs(orgId, PERIOD_DAYS[period]),
         recent(orgId),
         readOrgCosts(db, orgId),
         readCaps(orgId),
@@ -649,7 +712,9 @@ export function createDashboardStore({ sql, db }: Pick<Database, 'sql' | 'db'>):
         now: toDate(clock!.now),
         banner: bannerView,
         failures: failed,
-        week: weekView,
+        period,
+        days: daysView,
+        jobs: jobsView,
         recent: recentView,
         costs,
         caps,
