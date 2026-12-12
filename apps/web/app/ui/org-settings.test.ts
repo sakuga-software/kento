@@ -545,6 +545,34 @@ describe('one save bar for the settings of the org (KNT-97)', () => {
     assert.deepEqual(saves, [])
   })
 
+  it('refuses a save bar when another save lands between its read and its save, and writes nothing', async () => {
+    let { request, signIn, rows, saves, store } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    // The read sees version 0, as the page; another admin saves version 1 right after it.
+    let read = store.read
+    store.read = async (orgId) => {
+      let seen = await read(orgId)
+      Object.assign(rows[ORG.id]!, { version: 1, updatedBy: 'camille' })
+      return seen
+    }
+    let response = await request('/settings/org', { cookie, form: { ...form, dailyCapUsd: '3' } })
+    assert.equal(response.status, 409)
+    assert.match(await response.text(), /The settings changed in the meantime<\/strong> \(v1, changed by camille/)
+    assert.deepEqual(saves, [])
+    assert.equal(rows[ORG.id]!.caps.dailyCapUsd, null)
+  })
+
+  it('names the version of a save with no change, and nothing for a query without it', async () => {
+    let { request, signIn } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    assert.match(await (await request('/settings?org=unchanged&v=0', { cookie })).text(), /Nothing to save/)
+    for (let query of ['org=unchanged', 'org=unchanged&v=-1', 'org=unchanged&v=x', 'org=saved&v=0']) {
+      let html = await (await request(`/settings?${query}`, { cookie })).text()
+      assert.doesNotMatch(html, /Nothing to save|Settings saved/, query)
+    }
+  })
+
   it('shows the screen of the App to a member, and sends a guest to the sign-in', async () => {
     let { request, signIn } = setup()
     let { cookie } = await signIn(CAMILLE)

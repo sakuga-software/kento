@@ -232,14 +232,13 @@ export function settingsActions(kit: UiKit) {
       let notice = query.get('notice')
       let done = query.get('org')
       let version = Number(query.get('v'))
+      // A save or a reset makes version 1 at least; a save with no change names the version it kept, 0 included.
+      let known = Number.isSafeInteger(version) && (done === 'unchanged' ? query.has('v') && version >= 0 : version > 0)
       return renderSettings(kit, context, signed, page, {
         notice: notice !== null && notice in PROVIDER_NOTICES ? { kind: notice as ProviderNotice } : null,
         // KNT-204. The picker of "Add a provider": an id that it does not offer opens nothing.
         chosen: choiceById(query.get('preset')),
-        orgNotice:
-          (done === 'saved' || done === 'reset' || done === 'unchanged') && Number.isSafeInteger(version) && (version > 0 || (done === 'unchanged' && version === 0 && query.get('v') === '0'))
-            ? { kind: done, version }
-            : null,
+        orgNotice: (done === 'saved' || done === 'reset' || done === 'unchanged') && known ? { kind: done, version } : null,
         rules: rulesNotice(query),
       })
     }),
