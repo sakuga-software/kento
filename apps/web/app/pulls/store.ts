@@ -50,6 +50,37 @@ export interface PullReview {
   summary: string | null
   /** From the claim of the job to its result. Null when the job holds no start or no end. */
   durationMs: number | null
+  /** KNT-97. The seals of the passes of a review in passes (REV-20). Null: a review in one pass. */
+  passes: PassSeal[] | null
+}
+
+/** KNT-97. The angles of the seals, in the order of the design: security, data, logic, rules, check. */
+export const SEAL_IDS = ['security', 'data', 'logic', 'rules', 'check'] as const
+export type SealId = (typeof SEAL_IDS)[number]
+/** `not_run`: no pass of this angle in the review, or the check had no finding to read. */
+export type SealState = 'passed' | 'failed' | 'not_run'
+export interface PassSeal {
+  id: SealId
+  state: SealState
+}
+
+/** The pass of the engine (packages/engine/src/passes.ts, BASE_PASSES) behind each seal. No pass reads the rules alone yet. */
+const SEAL_PASS: Partial<Record<SealId, string>> = { security: 'security', data: 'data', logic: 'contracts' }
+
+/**
+ * KNT-97. The seals of a review from its result: `passes` (a `PassReport` of the engine for each
+ * pass: a pass with an `error` failed) and `verification` (`done`, `failed` or `none`). A result with
+ * no list of passes is a review in one pass: null. Values of another shape count as a pass that did not run.
+ */
+export function passSeals(passes: unknown, verification: unknown): PassSeal[] | null {
+  if (!Array.isArray(passes)) return null
+  let reports = passes.filter((p): p is { id: string; error?: unknown } => typeof p === 'object' && p !== null && typeof (p as { id?: unknown }).id === 'string')
+  return SEAL_IDS.map((id) => {
+    if (id === 'check') return { id, state: verification === 'done' ? 'passed' : verification === 'failed' ? 'failed' : 'not_run' }
+    let report = reports.find((r) => r.id === SEAL_PASS[id])
+    if (!report) return { id, state: 'not_run' }
+    return { id, state: report.error === undefined || report.error === null ? 'passed' : 'failed' }
+  })
 }
 
 /**
@@ -236,10 +267,13 @@ export function createPullsStore(sql: postgres.Sql): PullsStore {
       let statuses = (page.statuses ?? []).filter((s) => FINDING_STATUSES.includes(s))
 
       // One review more than the page: the review before the first column, for `moved` and the cursor.
-      let reviews = await sql<(Omit<PullReview, 'costUsd' | 'rank'> & RankRow & { costUsd: string | null; cursorAt: string })[]>`
+      let reviews = await sql<
+        (Omit<PullReview, 'costUsd' | 'rank' | 'passes'> & RankRow & { costUsd: string | null; cursorAt: string; passesJson: unknown; verification: string | null })[]
+      >`
         select r.id, r.head_sha as "headSha", r.model, r.score, r.cost_usd::text as "costUsd", j.level,
           coalesce(jsonb_array_length(r.result->'findings'), 0)::int as findings,
           r.result->>'verdict' as verdict, r.result->>'summary' as summary,
+          r.result->'passes' as "passesJson", r.result->>'verification' as verification,
           (extract(epoch from (j.finished_at - j.started_at)) * 1000)::float8 as "durationMs",
           r.created_at as "createdAt", r.published_at as "publishedAt",
           ${sql.unsafe(cursorAt('r.created_at'))} as "cursorAt",
@@ -268,6 +302,7 @@ export function createPullsStore(sql: postgres.Sql): PullsStore {
         verdict: r.verdict ?? null,
         summary: r.summary ?? null,
         durationMs: jobDuration(r.durationMs),
+        passes: passSeals(r.passesJson, r.verification),
       })
       let columns = shown.map(toReview).reverse()
 

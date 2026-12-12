@@ -5,6 +5,7 @@
 /** Screens visited by a member of the org (octocat, an owner). */
 export const SIGNED_IN_SCREENS = [
   '/',
+  '/reviews',
   '/repos',
   '/repos/:id/config',
   '/repos/:id/pulls/:number',

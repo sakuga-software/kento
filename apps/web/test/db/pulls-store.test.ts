@@ -97,6 +97,38 @@ describe('pulls store', () => {
     assert.equal(sheet.rows.length, 1)
   })
 
+  it('reads the seals of a review in passes from its result, and none from a review in one pass (KNT-97)', async () => {
+    let store = createPullsStore(database.sql)
+    let [job] = await database.sql<{ id: string }[]>`
+      insert into jobs (repo_id, kind, level, state, pr_number, head_sha, base_ref)
+      values (${seeded.repoId}, 'review', 'balanced', 'done', 79, ${'9'.repeat(40)}, 'main') returning id`
+    let result = {
+      findings: [],
+      passes: [
+        { id: 'security', model: 'm', findings: 0, cost: 0.01 },
+        { id: 'data', model: null, findings: 0, cost: 0, error: 'timeout' },
+        { id: 'contracts', model: 'm', findings: 0, cost: 0.01 },
+      ],
+      verification: 'none',
+    }
+    await database.sql`
+      insert into reviews (job_id, repo_id, pr_number, head_sha, score, model, result, published_at)
+      values (${job!.id}, ${seeded.repoId}, 79, ${'9'.repeat(40)}, 4, 'm', ${JSON.stringify(result)}::text::jsonb, now())`
+    let summary = (await store.summary(seeded.orgId, seeded.repoId, 79))!
+    let sheet = await store.sheet(summary.target, {})
+    assert.deepEqual(sheet.columns[0]!.passes, [
+      { id: 'security', state: 'passed' },
+      { id: 'data', state: 'failed' },
+      { id: 'logic', state: 'passed' },
+      { id: 'rules', state: 'not_run' },
+      { id: 'check', state: 'not_run' },
+    ])
+    // The seeded pull request: reviews in one pass.
+    let seededSummary = (await store.summary(seeded.orgId, seeded.repoId, PULL_NUMBER))!
+    let seededSheet = await store.sheet(seededSummary.target, {})
+    assert.ok(seededSheet.columns.every((column) => column.passes === null))
+  })
+
   it('reads the events of a review that was not marked as published, written after its result', async () => {
     let store = createPullsStore(database.sql)
     let [job] = await database.sql<{ id: string }[]>`

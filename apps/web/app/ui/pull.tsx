@@ -6,7 +6,7 @@ import { rankLabel, type ReviewRank } from '../db/review-count.ts'
 import { FINDING_STATUSES, type FindingStatus } from '../findings/store.ts'
 import type { PullHeader } from '../pulls/github.ts'
 import { CELL_LABELS, STATUS_LABELS, type Cell } from '../pulls/sheet.ts'
-import type { PullActiveJob, PullFinding, PullReview, PullSheet, PullSummary } from '../pulls/store.ts'
+import { SEAL_IDS, type PassSeal, type PullActiveJob, type PullFinding, type PullReview, type PullSheet, type PullSummary, type SealId, type SealState } from '../pulls/store.ts'
 import { pageRoutes, pullRoutes } from '../routes.ts'
 import { Button, buttonClass } from './controls.tsx'
 import { agoOrDate, clock, duration, plural, usdPrecise } from './format.ts'
@@ -273,9 +273,46 @@ function LastReview(handle: Handle<{ review: PullReview; now: Date }>) {
           {sentence ? <p class="pull-last-summary">{sentence}</p> : null}
           {review.rank.kind === 'unpublished' ? <p class="status status-stale">Not published</p> : null}
         </div>
-        {/* The design shows a seal per pass (security, data, logic, rules, check); no level runs passes yet. */}
-        <p class="pull-passes hint">One pass per review. The separate passes do not run yet.</p>
+        <PassSeals passes={review.passes} />
       </section>
+    )
+  }
+}
+
+/** KNT-97. The name and the kanji of each seal: 安 safe, 移 moved (data), 理 reason (logic), 則 rule, 検 check. */
+const SEALS: Record<SealId, { label: string; kanji: string }> = {
+  security: { label: 'security', kanji: '安' },
+  data: { label: 'data', kanji: '移' },
+  logic: { label: 'logic', kanji: '理' },
+  rules: { label: 'rules', kanji: '則' },
+  check: { label: 'check', kanji: '検' },
+}
+const SEAL_STATES: Record<SealState, string> = { passed: 'passed', failed: 'failed', not_run: 'not run' }
+
+/**
+ * KNT-97. A seal per pass of a review in passes (REV-20): stamped when the pass ran, crossed out
+ * when it did not run, in alert when it failed. A review in one pass (every level today) shows the
+ * five places crossed out, and says why.
+ */
+function PassSeals(handle: Handle<{ passes: PassSeal[] | null }>) {
+  return () => {
+    let { passes } = handle.props
+    let seals = passes ?? SEAL_IDS.map((id) => ({ id, state: 'not_run' as const }))
+    return (
+      <div class="pull-passes">
+        <ul class="seals" aria-label="Passes of the review">
+          {seals.map((seal) => (
+            <li class={`seal seal-${seal.state.replace('_', '-')}`}>
+              <span class="seal-name">{SEALS[seal.id].label}</span>
+              <span class="seal-mark" aria-hidden="true">
+                {seal.state === 'not_run' ? '' : SEALS[seal.id].kanji}
+              </span>
+              <span class="visually-hidden">: {SEAL_STATES[seal.state]}</span>
+            </li>
+          ))}
+        </ul>
+        {passes ? null : <p class="hint seals-note">One pass for this review: the separate passes did not run.</p>}
+      </div>
     )
   }
 }
@@ -372,7 +409,7 @@ function SheetHelp(_handle: Handle<{}>) {
             </li>
           ))}
         </ul>
-        <p class="hint">Hover a cell to see its line.</p>
+        <p class="hint">Hover a cell to see its line and its commit.</p>
       </div>
     </details>
   )
@@ -495,7 +532,7 @@ function SheetTable(handle: Handle<{ summary: PullSummary; sheet: PullSheet; que
                       </div>
                     </th>
                     {sheet.columns.map((review, i) => (
-                      <SheetCell cell={cells[i] ?? { state: 'none', carried: false, line: null }} label={columnLabel(review)} />
+                      <SheetCell cell={cells[i] ?? { state: 'none', carried: false, line: null }} label={columnLabel(review)} sha={short(review.headSha)} />
                     ))}
                     {active ? (
                       <td data-label={`R${active.number}`} class="sheet-cell">
@@ -533,10 +570,15 @@ function SheetTable(handle: Handle<{ summary: PullSummary; sheet: PullSheet; que
   }
 }
 
-/** One case of the trace: a bar in the colour of its state, its word for a screen reader, its line on hover. */
-function SheetCell(handle: Handle<{ cell: Cell; label: string }>) {
+/** KNT-97. What the hover of a case says: its state, its line when the review found it there, and the commit of the review. */
+export function cellTitle(text: string, line: number | null, sha: string): string {
+  return `${text}${line === null ? '' : `, line ${line}`} · ${sha}`
+}
+
+/** One case of the trace: a bar in the colour of its state, its word for a screen reader, its line and commit on hover. */
+function SheetCell(handle: Handle<{ cell: Cell; label: string; sha: string }>) {
   return () => {
-    let { cell, label } = handle.props
+    let { cell, label, sha } = handle.props
     if (cell.state === 'none') {
       return (
         <td data-label={label} class="sheet-cell">
@@ -549,7 +591,7 @@ function SheetCell(handle: Handle<{ cell: Cell; label: string }>) {
     let text = CELL_LABELS[cell.state]
     return (
       <td data-label={label} class="sheet-cell">
-        <span class={`cell cell-${cell.state}${cell.carried ? ' cell-carried' : ''}`} title={cell.line === null ? text : `${text}, line ${cell.line}`}>
+        <span class={`cell cell-${cell.state}${cell.carried ? ' cell-carried' : ''}`} title={cellTitle(text, cell.line, sha)}>
           <span class="visually-hidden">
             {text}
             {cell.line !== null && (cell.state === 'moved' || cell.state === 'posted') ? ` l.${cell.line}` : ''}

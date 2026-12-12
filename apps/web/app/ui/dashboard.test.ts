@@ -10,7 +10,7 @@ import { precisionOf } from '../findings/precision.ts'
 import type { FindingsScreenStore } from '../findings/screen.ts'
 import { EMPTY_REPORT, fakeFindingsScreenStore } from '../findings/test-helpers.ts'
 import { createAppRouter } from '../router.ts'
-import { capState, failureText, precisionHref, precisionKey, readPrecisionWindow, setupSteps, stallText, weekMeanDuration } from './dashboard.tsx'
+import { capState, dashboardHref, failureText, jobsText, precisionHref, precisionKey, readPrecisionWindow, setupSteps, stallText, weekMeanDuration } from './dashboard.tsx'
 import { runnerState } from './runners.tsx'
 
 const COOKIE = SESSION_COOKIE
@@ -18,7 +18,7 @@ const NOW = new Date('2026-10-29T10:00:00Z')
 const JOB_ID = '11111111-1111-4111-8111-111111111111'
 const REPO_ID = '22222222-2222-4222-8222-222222222222'
 
-function week(): DashboardScreen['week'] {
+function week(): DashboardScreen['days'] {
   return Array.from({ length: 7 }, (_, i) => ({
     day: `2026-10-${23 + i}`,
     published: { lite: i, balanced: i === 6 ? 2 : 0, heavy: 0 },
@@ -67,7 +67,9 @@ function screen(overrides: Partial<DashboardScreen> = {}): DashboardScreen {
     now: NOW,
     banner: banner(),
     failures: [banner()],
-    week: week(),
+    period: '7d',
+    days: week(),
+    jobs: { ended: 40, runners: 2, keys: 1 },
     recent: [
       {
         id: 'r1',
@@ -138,10 +140,18 @@ function setup(
   let retries: string[] = []
   let dismissals: string[] = []
   let reads: string[] = []
+  let periods: string[] = []
+  let pages: number[] = []
   let store: DashboardStore = {
-    async screen(orgId) {
+    async screen(orgId, period) {
       reads.push(orgId)
-      return view
+      periods.push(period ?? 'none')
+      // The store reads one day for today (test/db/dashboard.test.ts checks it on Postgres).
+      return period ? { ...view, period, days: period === 'today' ? view.days.slice(-1) : view.days } : view
+    },
+    async reviews(_orgId, page) {
+      pages.push(page)
+      return { reviews: view.recent, window: { page: 2, pages: 3, offset: 50 }, matching: 120 }
     },
     async queueCard() {
       return { now: view.now, queue: view.queue, runners: view.runners, runnerCounts: view.runnerCounts }
@@ -201,7 +211,7 @@ function setup(
     return { cookie, csrf, html }
   }
 
-  return { request, signIn, retries, dismissals, reads, asked }
+  return { request, signIn, retries, dismissals, reads, asked, periods, pages }
 }
 
 describe('the words of the dashboard', () => {
@@ -494,8 +504,10 @@ describe('the dashboard', () => {
       let { signIn } = setup()
       let { html } = await signIn(user)
       let header = html.slice(html.indexOf('<div class="page-header">'), html.indexOf('id="dashboard-live"'))
-      assert.match(header, /<h1 class="page-title">Dashboard<\/h1><\/div><div class="page-meta"><p class="dash-updated"><span data-updated="[^"]+">Updated at /)
-      assert.match(header, /<a href="\/">Refresh<\/a><\/p><\/div>/)
+      // KNT-97: the period of the numbers comes first in the same block, then "Updated".
+      assert.match(header, /<h1 class="page-title">Dashboard<\/h1><\/div><div class="page-meta"><div class="dash-meta"><nav aria-label="Period of the numbers" class="segmented-links dash-periods">/)
+      assert.match(header, /<p class="dash-updated"><span data-updated="[^"]+">Updated at /)
+      assert.match(header, /<a href="\/">Refresh<\/a><\/p><\/div><\/div>/)
       assert.equal(html.match(/data-updated=/g)?.length, 1, 'one stamp on the page')
     }
   })
@@ -833,6 +845,79 @@ describe('the precision of the dashboard by window (KNT-191)', () => {
     assert.doesNotMatch(html, /chart-box|importmap/)
     assert.match(html, /<ul[^>]*id="precision-list"/)
     assert.match(html, /orchard/)
+  })
+
+  it('reads 7 days by default, today or 30 days from ?period=, keeps it in its links, and drops a default or unknown value (KNT-97)', async () => {
+    let { signIn, request, periods } = setup()
+    let { cookie, html } = await signIn(OCTOCAT)
+    assert.deepEqual(periods, ['7d'])
+    assert.match(html, /Published reviews · 7 d/)
+    assert.match(html, /Failures · 7 d/)
+    assert.match(html, /<a href="\/" aria-current="page">7 d<\/a>/)
+    // What the failures of the period are counted out of.
+    assert.match(html, /<span class="kpi-sub">of 40 jobs · 2 runners, 1 key<\/span>/)
+
+    let month = await (await request('/?period=30d&precision=7', { cookie })).text()
+    assert.deepEqual(periods, ['7d', '30d'])
+    assert.match(month, /Published reviews · 30 d/)
+    assert.match(month, /Failures · 30 d/)
+    assert.match(month, /Published reviews · 30 days, day by day/)
+    assert.match(month, /<a href="\/\?period=30d&amp;precision=7" aria-current="page">30 d<\/a>/)
+    assert.match(month, /<a href="\/\?period=today&amp;precision=7">Today<\/a>/)
+    // The window of the precision keeps the period, and "Refresh" keeps both.
+    assert.match(month, /<a href="\/\?period=30d#precision-title">30 days<\/a>/)
+    assert.match(month, /<a href="\/\?period=30d&amp;precision=7">Refresh<\/a>/)
+
+    // Today has one day: no chart of days, and no "N today" beside the mean.
+    let today = await (await request('/?period=today', { cookie })).text()
+    assert.match(today, /Published reviews · today/)
+    assert.doesNotMatch(today, /class="kpi-bars"/)
+    assert.doesNotMatch(today, /<span class="kpi-sub">\d+ today/)
+
+    for (let [asked, location] of [
+      ['7d', '/'],
+      ['week', '/'],
+      ['7d&precision=7', '/?precision=7'],
+      ['bogus&notice=retried', '/?notice=retried'],
+    ] as const) {
+      let response = await request(`/?period=${asked}`, { cookie })
+      assert.equal(response.status, 303, asked)
+      assert.equal(response.headers.get('Location'), location)
+    }
+    assert.deepEqual(periods, ['7d', '30d', 'today'])
+  })
+
+  it('writes the link of a period and what the failures are counted out of (KNT-97)', () => {
+    assert.equal(dashboardHref({}), '/')
+    assert.equal(dashboardHref({ period: '7d', precision: 30 }), '/')
+    assert.equal(dashboardHref({ period: 'today' }), '/?period=today')
+    assert.equal(dashboardHref({ period: '30d', precision: 7 }, '#x'), '/?period=30d&precision=7#x')
+    assert.equal(precisionHref(7, 'today'), '/?period=today&precision=7#precision-title')
+    assert.equal(jobsText({ ended: 0, runners: 0, keys: 0 }), 'no job ended')
+    assert.equal(jobsText({ ended: 1, runners: 1, keys: 1 }), 'of 1 job · 1 runner, 1 key')
+    assert.equal(jobsText({ ended: 92, runners: 3, keys: 2 }), 'of 92 jobs · 3 runners, 2 keys')
+    // Jobs that no runner claimed (a failure before the claim): no "0 runners".
+    assert.equal(jobsText({ ended: 2, runners: 0, keys: 1 }), 'of 2 jobs · 1 key')
+  })
+
+  it('links "All reviews" under the last reviews, and lists them by pages for a member (KNT-97)', async () => {
+    let { signIn, request, pages } = setup()
+    let { cookie, html } = await signIn(CAMILLE)
+    assert.match(html, /<p class="dash-more"><a href="\/reviews">All reviews<\/a><\/p>/)
+    let response = await request('/reviews?page=2', { cookie })
+    assert.equal(response.status, 200)
+    let list = await response.text()
+    assert.deepEqual(pages, [2])
+    assert.match(list, /<h1 class="page-title">All reviews<\/h1>/)
+    assert.match(list, /<caption class="visually-hidden">All reviews, the most recent first<\/caption>/)
+    assert.match(list, /orchard #127/)
+    assert.match(list, /51 to 51 of 120 reviews/)
+    assert.match(list, /<a href="\/reviews"[^>]*rel="prev"|<a[^>]*href="\/reviews"[^>]*rel="prev"/)
+    // A page that is not a number reads as the first one.
+    await request('/reviews?page=abc', { cookie })
+    assert.deepEqual(pages, [2, 1])
+    // Signed out: the sign-in, as every screen.
+    assert.equal((await request('/reviews', {})).status, 303)
   })
 
   it('reads a window, makes its link, and changes its key when a number changes', () => {

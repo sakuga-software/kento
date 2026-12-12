@@ -389,6 +389,47 @@ test.describe('the dashboard', () => {
   })
 })
 
+test.describe('the period of the dashboard and all the reviews (KNT-97)', () => {
+  test.afterEach(async () => {
+    await cleanUp()
+  })
+
+  test('a member switches the numbers to 30 days and back, then opens all the reviews', async ({ page }) => {
+    let errors = watchConsole(page)
+    await signIn(page, 'camille')
+    await seed()
+    await page.goto('/')
+    let periods = page.getByRole('navigation', { name: 'Period of the numbers' })
+    await expect(periods.getByRole('link', { name: '7 d' })).toHaveAttribute('aria-current', 'page')
+    let band = page.getByRole('region', { name: 'At a glance' })
+    await expect(band.getByText('Failures · 7 d')).toBeVisible()
+    // The failed job of the seed and its earlier review ended: the failures are counted out of them.
+    await expect(band.getByText(/^of \d+ jobs · \d+ runners?, \d+ keys?$/)).toBeVisible()
+
+    await periods.getByRole('link', { name: '30 d' }).click()
+    await expect(page).toHaveURL(/\/\?period=30d$/)
+    await expect(band.getByText('Published reviews · 30 d')).toBeVisible()
+    await expect(band.getByText('Failures · 30 d')).toBeVisible()
+    await expect(page.getByText('Published reviews · 30 days, day by day')).toBeVisible()
+    await expect(periods.getByRole('link', { name: '30 d' })).toHaveAttribute('aria-current', 'page')
+    await expectNoAxeViolations(page)
+
+    await periods.getByRole('link', { name: 'Today' }).click()
+    await expect(band.getByText('Failures · today')).toBeVisible()
+    await periods.getByRole('link', { name: '7 d' }).click()
+    await expect(page).toHaveURL(/\/$/)
+
+    await page.getByRole('region', { name: 'Latest reviews' }).getByRole('link', { name: 'All reviews' }).click()
+    await expect(page).toHaveURL(/\/reviews$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('All reviews')
+    await expect(page.getByRole('table', { name: 'All reviews, the most recent first' }).getByRole('link', { name: 'dash-e2e #41' })).toBeVisible()
+    await expectNoAxeViolations(page)
+    await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Dashboard' }).click()
+    await expect(page).toHaveURL(/\/$/)
+    expect(errors).toEqual([])
+  })
+})
+
 test.describe('the dashboard without JavaScript (KNT-189)', () => {
   test.use({ javaScriptEnabled: false })
   test.afterEach(async () => {

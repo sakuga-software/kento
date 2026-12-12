@@ -143,6 +143,13 @@ test.describe('a tap during the page transition (KNT-172)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
   })
 
+  // A test ends as soon as the next page shows its URL, while the route above may still read the
+  // kento.css of that page: the end of the test disposes of the response, and the read failed the
+  // test ("Response has been disposed", red on CI once). The route stops here, and its read with it.
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
   /** One finding, so that Findings shows its filters, its search field and a row with a checkbox. */
   async function withFinding(run: () => Promise<void>) {
     let sql = postgres(process.env.E2E_DATABASE_URL!, { max: 1, onnotice: () => {} })

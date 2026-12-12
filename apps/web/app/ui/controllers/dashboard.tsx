@@ -14,6 +14,9 @@ import { errorMessage, log } from '../../log.ts'
 import { pageRoutes } from '../../routes.ts'
 import { chartsAvailable } from '../../assets.ts'
 import { PRECISION_DAYS } from '../../findings/precision.ts'
+import { DEFAULT_DASHBOARD_PERIOD, readDashboardPeriod } from '../../dashboard/period.ts'
+import { readPageNumber } from '../../paging.ts'
+import { ReviewsListPage } from '../reviews.tsx'
 import { DASHBOARD_NOTICES, DashboardPage, QueueCard, readPrecisionWindow, type DashboardNotice } from '../dashboard.tsx'
 import { forbidden, installationUrl, PlaceholderPage, redirect, signedOf, type UiKit } from './kit.tsx'
 
@@ -87,13 +90,17 @@ export function dashboardActions(kit: UiKit, stillSigned: StillSigned) {
       // other value goes back to the URL without it.
       let asked = context.url.searchParams.get('precision')
       let precisionDays = readPrecisionWindow(asked)
-      if (asked !== null && precisionDays === PRECISION_DAYS) {
+      // KNT-97: the period of the numbers, `?period=today` or `30d`; 7 days has no query either.
+      let askedPeriod = context.url.searchParams.get('period')
+      let period = readDashboardPeriod(askedPeriod)
+      if ((asked !== null && precisionDays === PRECISION_DAYS) || (askedPeriod !== null && period === DEFAULT_DASHBOARD_PERIOD)) {
         let url = new URL(context.url)
-        url.searchParams.delete('precision')
+        if (precisionDays === PRECISION_DAYS) url.searchParams.delete('precision')
+        if (period === DEFAULT_DASHBOARD_PERIOD) url.searchParams.delete('period')
         return redirect(`${url.pathname}${url.search}`)
       }
       let [screen, precision] = await Promise.all([
-        dashboard.store.screen(signed.membership.org.id),
+        dashboard.store.screen(signed.membership.org.id, period),
         deps.findings?.store.precision(signed.membership.org.id, precisionDays) ?? null,
       ])
       let notice = context.url.searchParams.get('notice')
@@ -112,6 +119,17 @@ export function dashboardActions(kit: UiKit, stillSigned: StillSigned) {
           charts={dashboard.charts ?? chartsAvailable()}
         />,
       )
+    }),
+
+    /** KNT-97. "All reviews": every review of the org of the session, by pages (`?page=n`). */
+    reviews: createAction(pageRoutes.reviews, async (context) => {
+      let signed = signedOf(context)
+      let page = kit.page(context)
+      let dashboard = deps.dashboard
+      if (!dashboard) return context.render(<PlaceholderPage frame={page} section="dashboard" />)
+      let asked = readPageNumber(context.url.searchParams)
+      let list = await dashboard.store.reviews(signed.membership.org.id, asked)
+      return context.render(<ReviewsListPage frame={page} list={list} now={new Date(kit.now())} />)
     }),
 
     /**
