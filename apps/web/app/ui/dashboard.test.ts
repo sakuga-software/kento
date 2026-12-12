@@ -896,6 +896,8 @@ describe('the precision of the dashboard by window (KNT-191)', () => {
     assert.equal(jobsText({ ended: 0, runners: 0, keys: 0 }), 'no job ended')
     assert.equal(jobsText({ ended: 1, runners: 1, keys: 1 }), 'of 1 job · 1 runner, 1 key')
     assert.equal(jobsText({ ended: 92, runners: 3, keys: 2 }), 'of 92 jobs · 3 runners, 2 keys')
+    // Jobs that no runner claimed (a failure before the claim): no "0 runners".
+    assert.equal(jobsText({ ended: 2, runners: 0, keys: 1 }), 'of 2 jobs · 1 key')
   })
 
   it('links "All reviews" under the last reviews, and lists them by pages for a member (KNT-97)', async () => {

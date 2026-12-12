@@ -1287,7 +1287,8 @@ export function precisionHref(days: PrecisionWindow, period: DashboardPeriod = D
 /** KNT-97. "of 92 jobs · 3 runners, 1 key": what the failures of the period are counted out of. */
 export function jobsText(jobs: JobsBreakdown): string {
   if (jobs.ended === 0) return 'no job ended'
-  let parts = [`${jobs.runners} ${plural(jobs.runners, 'runner')}`, `${jobs.keys} ${plural(jobs.keys, 'key')}`]
+  // A job that failed before a runner claimed it has no runner: "0 runners" would read as none at all.
+  let parts = [...(jobs.runners > 0 ? [`${jobs.runners} ${plural(jobs.runners, 'runner')}`] : []), `${jobs.keys} ${plural(jobs.keys, 'key')}`]
   return `of ${jobs.ended} ${plural(jobs.ended, 'job')} · ${parts.join(', ')}`
 }
 
