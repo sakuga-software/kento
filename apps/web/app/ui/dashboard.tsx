@@ -1,7 +1,8 @@
 import { LEVELS, type Level } from '@kento-review/protocol'
 import type { Handle } from 'remix/component'
 
-import type { DashboardScreen, DayStats, FailedJob, FailureBanner, QueueCardView, QueueJob, QueueStall, RecentReview, RunnerCounts } from '../dashboard/store.ts'
+import { DASHBOARD_PERIODS, DEFAULT_DASHBOARD_PERIOD, PERIOD_LABELS, PERIOD_LONG, PERIOD_SUFFIX, type DashboardPeriod } from '../dashboard/period.ts'
+import type { DashboardScreen, DayStats, JobsBreakdown, FailedJob, FailureBanner, QueueCardView, QueueJob, QueueStall, RecentReview, RunnerCounts } from '../dashboard/store.ts'
 import { QUEUE_STALL_MINUTES } from '../publish/queued.ts'
 import { Button, buttonClass } from './controls.tsx'
 import { agoOrDate, agoShort, clock, duration, elapsed, hour, hourSeconds, jobTag, plural, usdPrecise, weekday } from './format.ts'
@@ -289,11 +290,14 @@ export function DashboardPage(handle: Handle<DashboardPageProps>) {
         title="Dashboard"
         meta={
           // KNT-141: at the right of the title. Out of #dashboard-live, so a read every 10 s keeps it.
-          <p class="dash-updated">
-            <span data-updated={screen.now.toISOString()}>Updated at {hourSeconds(screen.now)}</span>
-            {' · '}
-            <a href={routes.home.href()}>Refresh</a>
-          </p>
+          <div class="dash-meta">
+            <PeriodLinks period={screen.period} precision={precisionDays} />
+            <p class="dash-updated">
+              <span data-updated={screen.now.toISOString()}>Updated at {hourSeconds(screen.now)}</span>
+              {' · '}
+              <a href={dashboardHref({ period: screen.period, precision: precisionDays })}>Refresh</a>
+            </p>
+          </div>
         }
       >
         <div class="dashboard" id="dashboard-live" data-refresh={String(REFRESH_SECONDS)}>
@@ -309,7 +313,7 @@ export function DashboardPage(handle: Handle<DashboardPageProps>) {
 
           <Kpis screen={screen} precision={precision ?? null} precisionDays={precisionDays} admin={admin} />
 
-          <WeekSection week={screen.week} />
+          <DaysSection days={screen.days} period={screen.period} />
 
           <div class="dash-main">
             <RecentSection recent={screen.recent} now={screen.now} org={org} />
@@ -321,7 +325,7 @@ export function DashboardPage(handle: Handle<DashboardPageProps>) {
 
           <div class="dash-grid">
             <FailuresSection failures={screen.failures} now={screen.now} githubUrl={githubUrl} admin={admin} csrf={csrf} />
-            <DashPrecision precision={precision ?? null} org={org} days={precisionDays} charts={handle.props.charts ?? true} />
+            <DashPrecision precision={precision ?? null} org={org} days={precisionDays} period={screen.period} charts={handle.props.charts ?? true} />
           </div>
         </div>
         <script src={`/assets/dashboard.js?v=${encodeURIComponent(frame.assetVersion)}`} defer></script>
@@ -652,35 +656,45 @@ function FailureItem(handle: Handle<{ banner: FailureBanner; admin: boolean; csr
 function Kpis(handle: Handle<{ screen: DashboardScreen; precision: PrecisionReport | null; precisionDays: PrecisionWindow; admin: boolean }>) {
   return () => {
     let { screen, precision, precisionDays, admin } = handle.props
-    let today = screen.week.at(-1)
-    let weekPublished = screen.week.reduce((sum, day) => sum + total(day), 0)
-    let weekFailed = screen.week.reduce((sum, day) => sum + day.failed, 0)
-    let mean = weekMeanDuration(screen.week)
-    let max = Math.max(1, ...screen.week.map(total))
+    let { days, period } = screen
+    let today = days.at(-1)
+    let published = days.reduce((sum, day) => sum + total(day), 0)
+    let failed = days.reduce((sum, day) => sum + day.failed, 0)
+    let mean = weekMeanDuration(days)
+    let max = Math.max(1, ...days.map(total))
+    // The bars share the width of the chart: 7 bars of 8 units, or 30 of 2.
+    let slot = 76 / days.length
     let month = screen.costs.monthUsd
     let cap = screen.caps.monthlyCapUsd
     let org = precision?.org ?? null
     return (
       <section class="dash-kpis card" aria-label="At a glance">
         <div class="kpi">
-          <span class="kpi-label">Published reviews · 7 d</span>
+          <span class="kpi-label">Published reviews · {PERIOD_SUFFIX[period]}</span>
           <span class="kpi-row">
-            <span class="kpi-value">{weekPublished}</span>
-            <svg class="kpi-bars" viewBox="0 0 76 28" aria-hidden="true" focusable="false">
-              {screen.week.map((day, i) => {
-                let h = total(day) === 0 ? 2 : Math.max(4, Math.round((total(day) / max) * 28))
-                return <rect class={i === screen.week.length - 1 ? 'kpi-bar-today' : 'kpi-bar'} x={i * 11} y={28 - h} width={8} height={h} />
-              })}
-            </svg>
+            <span class="kpi-value">{published}</span>
+            {/* One day has no chart: the number says it all. */}
+            {days.length > 1 ? (
+              <svg class="kpi-bars" viewBox="0 0 76 28" aria-hidden="true" focusable="false">
+                {days.map((day, i) => {
+                  let h = total(day) === 0 ? 2 : Math.max(4, Math.round((total(day) / max) * 28))
+                  return (
+                    <rect class={i === days.length - 1 ? 'kpi-bar-today' : 'kpi-bar'} x={i * slot} y={28 - h} width={Math.max(1, slot * 0.7)} height={h} />
+                  )
+                })}
+              </svg>
+            ) : null}
           </span>
           <span class="kpi-sub">
-            {today ? total(today) : 0} today{mean !== null ? ` · ${duration(mean)} on average` : ''}
+            {[period === 'today' ? null : `${today ? total(today) : 0} today`, mean !== null ? `${duration(mean)} on average` : null]
+              .filter((part) => part !== null)
+              .join(' · ') || 'no review published'}
           </span>
         </div>
         <div class="kpi">
-          <span class="kpi-label">Failures · 7 d</span>
-          <span class={`kpi-value ${weekFailed > 0 ? 'kpi-alert' : ''}`}>{weekFailed}</span>
-          <span class="kpi-sub">{weekFailed === 0 ? 'no failed job' : `failed ${plural(weekFailed, 'job')}`}</span>
+          <span class="kpi-label">Failures · {PERIOD_SUFFIX[period]}</span>
+          <span class={`kpi-value ${failed > 0 ? 'kpi-alert' : ''}`}>{failed}</span>
+          <span class="kpi-sub">{jobsText(screen.jobs)}</span>
         </div>
         {/* KNT-188: the whole tile opens the Costs screen (the link stretches over it, kento.css). */}
         <div class="kpi kpi-linked">
@@ -847,13 +861,13 @@ function CostSection(handle: Handle<{ costs: OrgCostsDetail; caps: OrgCaps; admi
   }
 }
 
-/** The days of the week, folded under the numbers of the band: every number of the chart, per day. */
-function WeekSection(handle: Handle<{ week: DayStats[] }>) {
+/** The days of the period, folded under the numbers of the band: every number of the chart, per day. */
+function DaysSection(handle: Handle<{ days: DayStats[]; period: DashboardPeriod }>) {
   return () => {
-    let { week } = handle.props
+    let { days, period } = handle.props
     return (
       <details class="dash-week">
-        <summary>Published reviews · 7 days, day by day</summary>
+        <summary>Published reviews · {PERIOD_LONG[period]}, day by day</summary>
         <table class="dash-table">
           <caption class="visually-hidden">Published reviews by day (UTC), by level, failures and mean duration</caption>
           <thead>
@@ -869,7 +883,7 @@ function WeekSection(handle: Handle<{ week: DayStats[] }>) {
             </tr>
           </thead>
           <tbody>
-            {[...week].reverse().map((day) => (
+            {[...days].reverse().map((day) => (
               <tr>
                 <th scope="row">{weekday(day.day)}</th>
                 <td>
@@ -895,6 +909,22 @@ function WeekSection(handle: Handle<{ week: DayStats[] }>) {
   }
 }
 
+/** KNT-97. The period of the numbers of the band: links, so that it works without JavaScript. */
+function PeriodLinks(handle: Handle<{ period: DashboardPeriod; precision: PrecisionWindow }>) {
+  return () => {
+    let { period, precision } = handle.props
+    return (
+      <nav class="segmented-links dash-periods" aria-label="Period of the numbers">
+        {DASHBOARD_PERIODS.map((choice) => (
+          <a href={dashboardHref({ period: choice, precision })} aria-current={choice === period ? 'page' : undefined}>
+            {PERIOD_LABELS[choice]}
+          </a>
+        ))}
+      </nav>
+    )
+  }
+}
+
 /** REV-91. The last reviews in one dense table; under 760 px each row is a card (kento.css). */
 function RecentSection(handle: Handle<{ recent: RecentReview[]; now: Date; org: string }>) {
   return () => {
@@ -912,75 +942,93 @@ function RecentSection(handle: Handle<{ recent: RecentReview[]; now: Date; org: 
             <p>No review yet. Enable a repo in <a href={routes.repos.href()}>Repos</a>, and its next push starts one.</p>
           </div>
         ) : (
-          <div class="card dash-recent-card">
-            <table class="dash-reviews">
-              <caption class="visually-hidden">Latest reviews</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Pull request</th>
-                  <th scope="col">Verdict</th>
-                  <th scope="col">Level</th>
-                  <th scope="col" class="num">
-                    Score
-                  </th>
-                  <th scope="col" class="num">
-                    Findings
-                  </th>
-                  <th scope="col" class="num">
-                    Cost
-                  </th>
-                  <th scope="col" class="num">
-                    Duration
-                  </th>
-                  <th scope="col" class="num">
-                    When
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map((review) => {
-                  let verdict = review.verdict ? VERDICT_LABEL[review.verdict] : undefined
-                  return (
-                    <tr>
-                      <th scope="row" class="dash-review-pr">
-                        <a href={pullRoutes.pull.href({ id: review.repoId, number: String(review.prNumber) })} title={`${review.repo}#${review.prNumber}`}>
-                          {shortName(review.repo, org)} #{review.prNumber}
-                        </a>
-                      </th>
-                      <td class="dash-review-verdict">
-                        {verdict ? <span class={`tag ${verdict.tag}`}>{verdict.text}</span> : null}
-                        {review.publishedAt ? null : <span class="status status-stale">Not published</span>}
-                      </td>
-                      <td class="mono" data-label="Level">
-                        {review.level}
-                      </td>
-                      <td class="num mono" data-label="Score">
-                        {/* KNT-187: the score drawn as on the Repos screen. */}
-                        <Score value={review.score} />
-                      </td>
-                      <td class="num mono" data-label="Findings">
-                        {review.findings}
-                        <span class="dash-unit"> {plural(review.findings, 'finding')}</span>
-                      </td>
-                      <td class="num mono" data-label="Cost">
-                        {review.costUsd === null ? 'unknown' : usdPrecise(review.costUsd)}
-                      </td>
-                      <td class="num mono" data-label="Duration">
-                        {review.durationMs === null ? '—' : duration(review.durationMs)}
-                      </td>
-                      <td class="num mono" data-label="When">
-                        <time dateTime={review.createdAt.toISOString()} title={clock(review.createdAt)}>
-                          {agoOrDate(review.createdAt, now)}
-                        </time>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div class="card dash-recent-card">
+              <ReviewsTable reviews={recent} now={now} org={org} caption="Latest reviews" />
+            </div>
+            <p class="dash-more">
+              <a href={routes.reviews.href()}>All reviews</a>
+            </p>
+          </>
         )}
       </section>
+    )
+  }
+}
+
+/**
+ * The reviews of a list, in one dense table: the last ones of the dashboard, and every page of "All
+ * reviews" (KNT-97). Under 760 px each row is a card (kento.css).
+ */
+export function ReviewsTable(handle: Handle<{ reviews: RecentReview[]; now: Date; org: string; caption: string }>) {
+  return () => {
+    let { reviews, now, org, caption } = handle.props
+    return (
+      <table class="dash-reviews">
+        <caption class="visually-hidden">{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Pull request</th>
+            <th scope="col">Verdict</th>
+            <th scope="col">Level</th>
+            <th scope="col" class="num">
+              Score
+            </th>
+            <th scope="col" class="num">
+              Findings
+            </th>
+            <th scope="col" class="num">
+              Cost
+            </th>
+            <th scope="col" class="num">
+              Duration
+            </th>
+            <th scope="col" class="num">
+              When
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {reviews.map((review) => {
+            let verdict = review.verdict ? VERDICT_LABEL[review.verdict] : undefined
+            return (
+              <tr>
+                <th scope="row" class="dash-review-pr">
+                  <a href={pullRoutes.pull.href({ id: review.repoId, number: String(review.prNumber) })} title={`${review.repo}#${review.prNumber}`}>
+                    {shortName(review.repo, org)} #{review.prNumber}
+                  </a>
+                </th>
+                <td class="dash-review-verdict">
+                  {verdict ? <span class={`tag ${verdict.tag}`}>{verdict.text}</span> : null}
+                  {review.publishedAt ? null : <span class="status status-stale">Not published</span>}
+                </td>
+                <td class="mono" data-label="Level">
+                  {review.level}
+                </td>
+                <td class="num mono" data-label="Score">
+                  {/* KNT-187: the score drawn as on the Repos screen. */}
+                  <Score value={review.score} />
+                </td>
+                <td class="num mono" data-label="Findings">
+                  {review.findings}
+                  <span class="dash-unit"> {plural(review.findings, 'finding')}</span>
+                </td>
+                <td class="num mono" data-label="Cost">
+                  {review.costUsd === null ? 'unknown' : usdPrecise(review.costUsd)}
+                </td>
+                <td class="num mono" data-label="Duration">
+                  {review.durationMs === null ? '—' : duration(review.durationMs)}
+                </td>
+                <td class="num mono" data-label="When">
+                  <time dateTime={review.createdAt.toISOString()} title={clock(review.createdAt)}>
+                    {agoOrDate(review.createdAt, now)}
+                  </time>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     )
   }
 }
@@ -1219,9 +1267,28 @@ export function readPrecisionWindow(value: string | null): PrecisionWindow {
   return value === '7' ? 7 : PRECISION_DAYS
 }
 
-/** The dashboard at a window of the precision, back at its section: 30 days has no query. */
-export function precisionHref(days: PrecisionWindow): string {
-  return `${routes.home.href()}${days === PRECISION_DAYS ? '' : `?precision=${days}`}#precision-title`
+/**
+ * The dashboard at a period (KNT-97) and a window of the precision (KNT-191): the default of each one
+ * has no query, so that the plain dashboard stays `/`.
+ */
+export function dashboardHref(view: { period?: DashboardPeriod; precision?: PrecisionWindow }, hash = ''): string {
+  let query = new URLSearchParams()
+  if (view.period && view.period !== DEFAULT_DASHBOARD_PERIOD) query.set('period', view.period)
+  if (view.precision && view.precision !== PRECISION_DAYS) query.set('precision', String(view.precision))
+  let search = query.toString()
+  return `${routes.home.href()}${search ? `?${search}` : ''}${hash}`
+}
+
+/** The dashboard at a window of the precision, back at its section. The period of the page stays. */
+export function precisionHref(days: PrecisionWindow, period: DashboardPeriod = DEFAULT_DASHBOARD_PERIOD): string {
+  return dashboardHref({ period, precision: days }, '#precision-title')
+}
+
+/** KNT-97. "of 92 jobs · 3 runners, 1 key": what the failures of the period are counted out of. */
+export function jobsText(jobs: JobsBreakdown): string {
+  if (jobs.ended === 0) return 'no job ended'
+  let parts = [`${jobs.runners} ${plural(jobs.runners, 'runner')}`, `${jobs.keys} ${plural(jobs.keys, 'key')}`]
+  return `of ${jobs.ended} ${plural(jobs.ended, 'job')} · ${parts.join(', ')}`
 }
 
 /**
@@ -1239,9 +1306,9 @@ export function precisionKey(precision: PrecisionReport, days: number): string {
  * REV-18. The precision of the org over 30 days (or 7, KNT-191) and of its repositories with the most
  * closed findings: a chart in the browser (KNT-191), above the list that stays without JavaScript.
  */
-function DashPrecision(handle: Handle<{ precision: PrecisionReport | null; org: string; days: PrecisionWindow; charts: boolean }>) {
+function DashPrecision(handle: Handle<{ precision: PrecisionReport | null; org: string; days: PrecisionWindow; period: DashboardPeriod; charts: boolean }>) {
   return () => {
-    let { precision, org, days, charts } = handle.props
+    let { precision, org, days, period, charts } = handle.props
     return (
       <section class="dash-section" aria-labelledby="precision-title">
         <div class="dash-section-head">
@@ -1250,7 +1317,7 @@ function DashPrecision(handle: Handle<{ precision: PrecisionReport | null; org: 
           </h2>
           <nav class="period-links precision-windows" aria-label="Window of the precision">
             {PRECISION_WINDOWS.map((window) => (
-              <a href={precisionHref(window)} aria-current={window === days ? 'page' : undefined}>
+              <a href={precisionHref(window, period)} aria-current={window === days ? 'page' : undefined}>
                 {window} days
               </a>
             ))}

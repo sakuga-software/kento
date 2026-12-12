@@ -340,7 +340,9 @@ const DASHBOARD: DashboardScreen = {
     { id: 'f2', repoId: 'r-fruitback', repo: 'sakuga-software/fruitback', prNumber: 676, kind: 'review', level: 'balanced', attempts: 1, reason: 'the provider "Anthropic" refused its key (401): invalid x-api-key', runnerName: 'runner-1', finishedAt: dAgo(60 * 60 * 26) },
     { id: 'f3', repoId: 'r-dojo', repo: 'sakuga-software/dojo', prNumber: 702, kind: 'resolve', level: 'lite', attempts: 1, reason: 'clone failed: repository not found', runnerName: 'runner-1', finishedAt: dAgo(60 * 60 * 50) },
   ],
-  week: [
+  period: '7d',
+  jobs: { ended: 92, runners: 3, keys: 1 },
+  days: [
     { day: '2026-10-23', published: { lite: 9, balanced: 1, heavy: 0 }, failed: 0, meanDurationMs: 84_000 },
     { day: '2026-10-24', published: { lite: 4, balanced: 0, heavy: 0 }, failed: 0, meanDurationMs: 71_000 },
     { day: '2026-10-25', published: { lite: 1, balanced: 0, heavy: 0 }, failed: 0, meanDurationMs: 66_000 },
@@ -396,7 +398,9 @@ const EMPTY_DASHBOARD: DashboardScreen = {
   now: D_NOW,
   banner: null,
   failures: [],
-  week: DASHBOARD.week.map((day) => ({ ...day, published: { lite: 0, balanced: 0, heavy: 0 }, failed: 0, meanDurationMs: null })),
+  period: '7d',
+  jobs: { ended: 0, runners: 0, keys: 0 },
+  days: DASHBOARD.days.map((day) => ({ ...day, published: { lite: 0, balanced: 0, heavy: 0 }, failed: 0, meanDurationMs: null })),
   recent: [],
   costs: { dayUsd: 0, monthUsd: 0, dayByProvider: [], monthByProvider: [], monthUnknown: 0 },
   caps: { dailyCapUsd: null, monthlyCapUsd: null, alertPct: 80 },

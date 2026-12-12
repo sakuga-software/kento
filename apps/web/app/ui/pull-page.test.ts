@@ -8,7 +8,7 @@ import type { CodeRead, FindingDetail } from '../pulls/finding.ts'
 import type { PullRequestNow } from '../dashboard/github.ts'
 import type { PullHeader } from '../pulls/github.ts'
 import type { ReviewRank } from '../db/review-count.ts'
-import { jobDuration, type PullSheet, type PullsStore, type PullSummary } from '../pulls/store.ts'
+import { jobDuration, passSeals, type PassSeal, type PullSheet, type PullsStore, type PullSummary } from '../pulls/store.ts'
 import { createAppRouter } from '../router.ts'
 import { DISMISS_REASONS, replyText } from '../findings/dismiss.ts'
 import { codeText } from './finding.tsx'
@@ -35,7 +35,7 @@ function summary(overrides: Partial<PullSummary> = {}): PullSummary {
 }
 
 /** The columns of `sheet()`: R1 and R2; `mixed` (KNT-175): R1, a copy of R1, a review not published, then R2. */
-function sheet(columns: 'plain' | 'mixed' = 'plain'): PullSheet {
+function sheet(columns: 'plain' | 'mixed' = 'plain', lastPasses: PassSeal[] | null = null): PullSheet {
   let review = (n: number, line: string, rank: ReviewRank = { kind: 'counted', number: n }) => ({
     id: `r${n}`,
     rank,
@@ -50,6 +50,7 @@ function sheet(columns: 'plain' | 'mixed' = 'plain'): PullSheet {
     verdict: n === 2 ? 'REQUEST_CHANGES' : 'COMMENT',
     summary: n === 2 ? 'Two findings stay open, one of them a P1 on the expiry of the tokens. The rest is fixed.\n\nDetails below.' : null,
     durationMs: 160_000,
+    passes: n === 2 ? lastPasses : null,
   })
   let copy = { ...review(3, 'c', { kind: 'copy', of: 1, head: 'a'.repeat(40) }), id: 'copy' }
   let unpublished = { ...review(4, 'e', { kind: 'unpublished' }), id: 'unpublished' }
@@ -109,7 +110,7 @@ function detail(status: FindingDetail['status'] = 'dismissed', considered = fals
   }
 }
 
-function setup(options: { columns?: 'plain' | 'mixed'; summary?: Partial<PullSummary>; assignment?: PullSummary['assignment']; levelOrigin?: PullSummary['levelOrigin']; header?: PullHeader | Error | null; found?: boolean; badCursor?: boolean; code?: CodeRead | Error | null; unchanged?: boolean; reply?: Error | null; status?: FindingDetail['status']; github?: PullRequestNow | Error; considered?: boolean } = {}) {
+function setup(options: { columns?: 'plain' | 'mixed'; lastPasses?: PassSeal[] | null; summary?: Partial<PullSummary>; assignment?: PullSummary['assignment']; levelOrigin?: PullSummary['levelOrigin']; header?: PullHeader | Error | null; found?: boolean; badCursor?: boolean; code?: CodeRead | Error | null; unchanged?: boolean; reply?: Error | null; status?: FindingDetail['status']; github?: PullRequestNow | Error; considered?: boolean } = {}) {
   let auth = fakeAuth({ orgs: [ORG] })
   auth.setRole(ORG, OCTOCAT, 'admin')
   auth.setRole(ORG, CAMILLE, 'member')
@@ -124,7 +125,7 @@ function setup(options: { columns?: 'plain' | 'mixed'; summary?: Partial<PullSum
     },
     async sheet(_target, page) {
       if (options.badCursor && page.reviewsCursor) throw new InvalidCursorError()
-      return sheet(options.columns)
+      return sheet(options.columns, options.lastPasses ?? null)
     },
     async finding(orgId, id) {
       asked.push(`finding ${orgId} ${id}`)
@@ -233,6 +234,37 @@ describe('the screen of a pull request', () => {
     assert.equal(jobDuration(Number.POSITIVE_INFINITY), null)
   })
 
+  it('reads the seals of a review in passes from its result, and none from a review in one pass (KNT-97)', () => {
+    assert.equal(passSeals(undefined, undefined), null)
+    assert.equal(passSeals(null, 'done'), null)
+    assert.equal(passSeals({ id: 'security' }, 'done'), null)
+    assert.deepEqual(
+      passSeals(
+        [
+          { id: 'security', model: 'm', findings: 1, cost: 0.01 },
+          { id: 'data', model: null, findings: 0, cost: 0, error: 'timeout' },
+          { id: 'contracts', model: 'm', findings: 0, cost: 0.01 },
+          'noise',
+          null,
+        ],
+        'done',
+      ),
+      [
+        { id: 'security', state: 'passed' },
+        { id: 'data', state: 'failed' },
+        { id: 'logic', state: 'passed' },
+        { id: 'rules', state: 'not_run' },
+        { id: 'check', state: 'passed' },
+      ],
+    )
+    // A check that failed, or that had nothing to read; a pass of an angle with no seal is left out.
+    assert.deepEqual(
+      passSeals([{ id: 'style' }], 'failed')!.map((seal) => seal.state),
+      ['not_run', 'not_run', 'not_run', 'not_run', 'failed'],
+    )
+    assert.equal(passSeals([], 'none')!.at(-1)!.state, 'not_run')
+  })
+
   it('says a summary in its first sentence, and a model without its provider (REV-91)', () => {
     assert.equal(firstSentence('Two findings stay open. The rest is fixed.'), 'Two findings stay open.')
     assert.equal(firstSentence('No final period\n\nAnother paragraph.'), 'No final period')
@@ -257,16 +289,31 @@ describe('the screen of a pull request', () => {
     assert.match(html, /@camille/)
     assert.match(html, /feat\/x → main/)
     assert.match(html, /Exposure sheet/)
-    assert.match(html, /title="moved, line 47" class="cell cell-moved"><span class="visually-hidden">moved l\.47/)
+    // KNT-97: the hover of a case gives its line and the commit of its review.
+    assert.match(html, /title="moved, line 47 · bbbbbbb" class="cell cell-moved"><span class="visually-hidden">moved l\.47/)
+    assert.match(html, /title="posted, line 42 · aaaaaaa"/)
     // The last review: its verdict on a stamp, its facts, the first sentence of its summary.
     assert.match(html, /Last review, R2/)
     assert.match(html, /<span class="stamp-text">Changes requested<\/span><span class="stamp-score">3\/5<\/span>/)
     assert.match(html, /lite · m · bbbbbbb · \$0\.010 · 2 min 40 s · /)
     assert.match(html, /<p class="pull-last-summary">Two findings stay open, one of them a P1 on the expiry of the tokens\.<\/p>/)
-    assert.match(html, /One pass per review/)
+    // KNT-97: a review in one pass shows the five seals crossed out, and says why.
+    assert.match(html, /One pass for this review/)
+    assert.equal(html.match(/class="seal seal-not-run"/g)?.length, 5)
     assert.match(html, /data-label="R2 · bbbbbbb"/)
     assert.match(html, /\$0\.54/)
     assert.match(html, /https:\/\/github\.com\/sakuga-software\/orchard\/pull\/142/)
+  })
+
+  it('stamps a seal for each pass that ran, crosses out the others, and marks a failed one (KNT-97)', async () => {
+    let lastPasses = passSeals([{ id: 'security' }, { id: 'data', error: 'timeout' }, { id: 'contracts' }], 'done')
+    let { request, signIn } = setup({ lastPasses })
+    let html = await (await request(PATH, await signIn(CAMILLE))).text()
+    assert.match(html, /<li class="seal seal-passed"><span class="seal-name">security<\/span><span aria-hidden="true" class="seal-mark">安<\/span><span class="visually-hidden">: passed<\/span><\/li>/)
+    assert.match(html, /<li class="seal seal-failed"><span class="seal-name">data<\/span><span aria-hidden="true" class="seal-mark">移<\/span><span class="visually-hidden">: failed<\/span>/)
+    assert.match(html, /<li class="seal seal-not-run"><span class="seal-name">rules<\/span><span aria-hidden="true" class="seal-mark"><\/span><span class="visually-hidden">: not run<\/span>/)
+    assert.match(html, /<span class="seal-name">check<\/span><span aria-hidden="true" class="seal-mark">検<\/span>/)
+    assert.doesNotMatch(html, /One pass for this review/)
   })
 
   it('says which assignment rule set the level of the last push (REV-21), and nothing without one', async () => {

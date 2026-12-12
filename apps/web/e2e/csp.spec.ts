@@ -74,6 +74,7 @@ test.describe('the content security policy holds on every screen (KNT-171)', () 
     let seeded = await seedPull(sql).finally(() => sql.end())
     let paths: Record<(typeof SIGNED_IN_SCREENS)[number], string> = {
       '/': '/',
+      '/reviews': '/reviews',
       '/repos': '/repos',
       '/repos/:id/config': `/repos/${seeded.repoId}/config`,
       '/repos/:id/pulls/:number': `/repos/${seeded.repoId}/pulls/${PULL_NUMBER}`,

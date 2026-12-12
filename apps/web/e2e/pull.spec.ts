@@ -88,6 +88,19 @@ test('the sheet shows a finding found again after its lines moved, with no new c
   expect(errors).toEqual([])
 })
 
+test('the last review shows a seal per pass, and a case gives its line and commit on hover (KNT-97)', async ({ page }) => {
+  await page.goto(`/repos/${repoId}/pulls/${PULL_NUMBER}`)
+  // orchard #142 is reviewed in one pass: the five seals are crossed out, and the screen says why.
+  let seals = page.getByRole('list', { name: 'Passes of the review' })
+  await expect(seals.getByRole('listitem')).toHaveText(['security: not run', 'data: not run', 'logic: not run', 'rules: not run', 'check: not run'])
+  await expect(page.getByText('One pass for this review: the separate passes did not run.')).toBeVisible()
+  let moved = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /The session token/ }) })
+  // R2 (bbbbbbb) found it at line 47; R1 (aaaaaaa) posted it at line 42.
+  await expect(moved.locator('.cell-moved')).toHaveAttribute('title', 'moved, line 47 · bbbbbbb')
+  await expect(moved.locator('.cell-posted')).toHaveAttribute('title', 'posted, line 42 · aaaaaaa')
+  await expectNoAxeViolations(page)
+})
+
 test('the dashboard leads to the screen of the pull request', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('region', { name: 'Latest reviews' }).getByRole('link', { name: 'orchard #142' }).first().click()
