@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 import postgres from 'postgres'
 
 import { E2E_WEBHOOK_SECRET, FAKE_ORG } from './fake-github.ts'
-import { expectNoAxeViolations, goToSettingsLink, signIn, watchConsole } from './helpers.ts'
+import { chooseOption, expectNoAxeViolations, goToSettingsLink, hydrated, signIn, watchConsole } from './helpers.ts'
 
 // The settings of the org (REV-13) in a browser, against the server, Postgres and the fake GitHub,
 // with the tests of the ticket: a limit of 0,01 $ stops the next push, with its reason on the pull
@@ -107,6 +107,10 @@ async function checkRunsOf(page: Page, headSha: string) {
 
 const head = (n: number) => (0x5e0000 + n).toString(16).padStart(40, '0')
 
+/** KNT-97. The save bar of the cost cap, the default values and the trusted bots, and its button. */
+const saveBar = (page: Page) => page.getByRole('form', { name: 'Save the settings' })
+const save = (page: Page) => saveBar(page).getByRole('button', { name: 'Save', exact: true }).click()
+
 test.describe('the settings of the org', () => {
   test('an admin sets the limit to 0,01 $: the next push gets no review and the reason; 8 $ lets the jobs go again', async ({ page }, info) => {
     let errors = watchConsole(page)
@@ -122,7 +126,7 @@ test.describe('the settings of the org', () => {
     await expectNoAxeViolations(page)
 
     await cap.getByLabel('Daily cap ($)').fill('0,01')
-    await cap.getByRole('button', { name: 'Save the cap' }).click()
+    await save(page)
     await expect(page.getByRole('status').filter({ hasText: 'Settings saved (v1)' })).toBeVisible()
     await expect(page.getByRole('alert').filter({ hasText: 'Daily cap reached' })).toBeVisible()
     await expectNoAxeViolations(page)
@@ -137,14 +141,14 @@ test.describe('the settings of the org', () => {
 
     await page.reload()
     await page.getByRole('region', { name: 'Cost cap' }).getByLabel('Daily cap ($)').fill('8')
-    await page.getByRole('region', { name: 'Cost cap' }).getByRole('button', { name: 'Save the cap' }).click()
+    await save(page)
     await expect(page.getByRole('status').filter({ hasText: 'Settings saved (v2)' })).toBeVisible()
     await expect(page.getByRole('alert').filter({ hasText: 'Daily cap reached' })).toHaveCount(0)
     expect((await pullRequest(page, { head: head(run + 2) })).outcome).toBe('queued')
     expect(await checkRunsOf(page, head(run + 2))).toEqual([])
 
-    // The last event shown is the last push.
-    await page.reload()
+    // The last event shown is the last push, on the screen of the App (KNT-97).
+    await page.goto('/settings/app')
     let app = page.getByRole('region', { name: 'GitHub App' })
     await expect(app.getByText('Everything is in place')).toBeVisible()
     await expect(app.getByText('pull_request.synchronize · 202 queued').first()).toBeVisible()
@@ -167,14 +171,14 @@ test.describe('the settings of the org', () => {
     await page.goto('/settings#bots')
     let bots = page.getByRole('region', { name: /Trusted bots/ })
     await bots.getByLabel('One login per line').fill('sakuga-agent[bot]\nrenovate')
-    await bots.getByRole('button', { name: 'Save the bots' }).click()
+    await save(page)
     await expect(page.getByRole('status').filter({ hasText: 'Settings saved (v1)' })).toBeVisible()
     await expect(page.getByRole('region', { name: /Trusted bots/ }).getByRole('listitem').filter({ hasText: 'renovate[bot]' })).toBeVisible()
     expect((await pullRequest(page, { head: head(run + 11), author: renovate })).outcome).toBe('queued')
 
     // A person is not a bot: the form refuses it and keeps what was typed.
     await page.getByRole('region', { name: /Trusted bots/ }).getByLabel('One login per line').fill('github.com/renovate')
-    await page.getByRole('region', { name: /Trusted bots/ }).getByRole('button', { name: 'Save the bots' }).click()
+    await save(page)
     await expect(page.getByText(/is not the login of a bot/)).toBeVisible()
     await expectNoAxeViolations(page)
   })
@@ -186,9 +190,9 @@ test.describe('the settings of the org', () => {
     await page.goto('/settings#defaults')
     let defaults = page.getByRole('region', { name: 'Default values' })
     await defaults.getByRole('radio', { name: /balanced/ }).check()
-    await defaults.getByRole('button', { name: 'Save the level' }).click()
+    await save(page)
     await expect(page.getByRole('status').filter({ hasText: 'Settings saved (v1)' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Default values' }).getByText('set for the org')).toBeVisible()
+    await expect(page.locator('#org-level').getByText('set for the org', { exact: true })).toBeVisible()
     await expectNoAxeViolations(page)
     expect((await pullRequest(page, { head: head(run + 20) })).outcome).toBe('queued')
     let sql = database()
@@ -212,11 +216,10 @@ test.describe('the settings of the org', () => {
     await expect(nav.locator('[data-settings-nav-toggle]')).toBeVisible({ visible: mobile })
     await expect(nav.getByRole('link', { name: 'Costs and cap' })).toBeVisible({ visible: !mobile })
     for (let [name, id] of [
-      ['GitHub App', 'app'],
+      ['GitHub App health', 'app'],
       ['Trusted bots', 'bots'],
       ['Levels and models', 'defaults'],
       ['balanced', 'org-balanced'],
-      ['Webhook', 'app-webhook'],
       ['Providers and keys', 'providers'],
       ['Costs and cap', 'cap'],
     ] as const) {
@@ -399,7 +402,7 @@ test.describe('the settings of the org', () => {
     let nav = page.getByRole('navigation', { name: 'Sections of the settings' })
     let toggle = nav.locator('[data-settings-nav-toggle]')
     // Its name says where it leads and where from.
-    await expect(back).toHaveAccessibleName('Back to the Sections from GitHub App')
+    await expect(back).toHaveAccessibleName('Back to the Sections from GitHub App health')
     // Ctrl or Cmd + click opens another tab, and leaves this page as it is.
     let [tab] = await Promise.all([page.context().waitForEvent('page'), back.click({ modifiers: ['ControlOrMeta'] })])
     await tab.close()
@@ -411,7 +414,7 @@ test.describe('the settings of the org', () => {
     await expect(toggle).toBeInViewport()
     // The margin of the nav keeps the button off the top edge of the screen.
     expect(await toggle.evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThan(0)
-    await expect(nav.getByRole('link', { name: 'GitHub App' })).toHaveAttribute('aria-current', 'location')
+    await expect(nav.getByRole('link', { name: 'GitHub App health' })).toHaveAttribute('aria-current', 'location')
     await expect(nav.locator('[aria-current]')).toHaveCount(1)
     // Tab goes on into the list; a choice leads to the section, and the list marks it.
     await page.keyboard.press('Tab')
@@ -471,8 +474,8 @@ test.describe('the settings of the org', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(nav.locator('[aria-current]')).toHaveCount(0)
     // A choice in the list marks it again.
-    await goToSettingsLink(page, 'GitHub App')
-    await expect(nav.getByRole('link', { name: 'GitHub App', includeHidden: true })).toHaveAttribute('aria-current', 'location')
+    await goToSettingsLink(page, 'GitHub App health')
+    await expect(nav.getByRole('link', { name: 'GitHub App health', includeHidden: true })).toHaveAttribute('aria-current', 'location')
   })
 
   // KNT-168. A sidebar taller than the window scrolls to its marked link. After a phone width, the
@@ -523,13 +526,134 @@ test.describe('the settings of the org', () => {
     await signIn(page, 'camille')
     await page.goto('/settings')
     await expect(page.getByRole('region', { name: 'Cost cap' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'GitHub App' }).getByText('Everything is in place')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'GitHub App health' }).getByText('Everything is in place')).toBeVisible()
     await expect(page.getByText('sakuga-agent[bot]').first()).toBeVisible()
     await expect(page.getByRole('button', { name: /Save/ })).toHaveCount(0)
+    await expect(saveBar(page)).toHaveCount(0)
     await expect(page.getByRole('textbox')).toHaveCount(0)
     await expectNoAxeViolations(page)
     let refused = await page.request.post('/settings/org', { form: { version: '0', field: 'caps', dailyCapUsd: '1000', alertPct: '80' } })
     expect(refused.status()).toBe(403)
     expect(errors).toEqual([])
+  })
+
+  // KNT-97. One save bar in place of a button per section.
+  test('the save bar lists the changes, cancels them, and saves them in one version', async ({ page }) => {
+    let errors = watchConsole(page)
+    await signIn(page, 'octocat')
+    await reset(page)
+    await page.goto('/settings')
+    await hydrated(page)
+    let bar = saveBar(page)
+    // Nothing changed: no bar.
+    await expect(bar).toBeHidden()
+    let cap = page.getByRole('region', { name: 'Cost cap' })
+    await cap.getByLabel('Daily cap ($)').fill('10')
+    await expect(bar).toBeVisible()
+    await expect(bar).toContainText('1 unsaved change')
+    await expect(bar).toContainText('Will become settings v1')
+    await expect(bar.getByRole('listitem')).toHaveText(['Daily cap ($): no cap → 10'])
+    // The bar stays at the bottom of the window while the page scrolls.
+    await page.getByRole('region', { name: /Trusted bots/ }).scrollIntoViewIfNeeded()
+    await page.locator('#cap').scrollIntoViewIfNeeded()
+    await expect(bar).toBeInViewport()
+    let box = (await bar.boundingBox())!
+    expect(box.y + box.height).toBeGreaterThan(page.viewportSize()!.height - 40)
+    // A field typed back to its value is no change any more.
+    await cap.getByLabel('Daily cap ($)').fill('')
+    await expect(bar).toBeHidden()
+    // The levels in one table: a fallback, a provider and the level of a push.
+    let levels = page.locator('.levels-table')
+    await expect(levels.getByRole('columnheader')).toHaveText(['Level', 'Provider', 'Model', 'Fallback'])
+    await levels.getByLabel('Fallback of balanced', { exact: true }).fill('anthropic/claude-haiku-5.5')
+    await page.getByRole('region', { name: 'Default values' }).getByRole('radio', { name: /heavy/ }).first().check()
+    await cap.getByLabel('Monthly cap ($)').fill('150')
+    await expect(bar).toContainText('3 unsaved changes')
+    await expect(bar.getByRole('listitem')).toHaveText([
+      'Monthly cap ($): no cap → 150',
+      'Level of a push: lite → heavy',
+      'Fallback of balanced: none → anthropic/claude-haiku-5.5',
+    ])
+    await expectNoAxeViolations(page)
+    // "Cancel changes" brings the page back to its values.
+    await bar.getByRole('link', { name: 'Cancel changes' }).click()
+    await expect(page.getByRole('region', { name: 'Cost cap' }).getByLabel('Monthly cap ($)')).toHaveValue('')
+    await hydrated(page)
+    await expect(saveBar(page)).toBeHidden()
+    // Two changes, one save, one version: the other levels keep the values of Kentō.
+    await page.locator('.levels-table').getByLabel('Fallback of balanced', { exact: true }).fill('anthropic/claude-haiku-5.5')
+    await page.getByRole('region', { name: 'Cost cap' }).getByLabel('Daily cap ($)').fill('10')
+    await save(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Settings saved (v1)' })).toBeVisible()
+    await expect(page.getByText(/settings v1, changed by octocat/)).toBeVisible()
+    await expect(page.locator('#org-balanced')).toContainText('set for the org')
+    await expect(page.locator('#org-lite')).toContainText('value of Kentō')
+    await expect(page.locator('#org-heavy')).toContainText('value of Kentō')
+    await expect(page.locator('#org-level')).toContainText('value of Kentō')
+    await expect(saveBar(page)).toBeHidden()
+    let overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+    expect(errors).toEqual([])
+  })
+
+  test('the select of a provider joins the save bar', async ({ page }, info) => {
+    await signIn(page, 'octocat')
+    await reset(page)
+    // A second provider of the org, so that the select of a level has a choice.
+    let label = `GPU of the office ${info.project.name}`
+    let sql = database()
+    try {
+      await sql`insert into providers (id, org_id, kind, label, base_url, runner_held, is_default)
+        select gen_random_uuid(), org_id, 'ollama', ${label}, 'http://gpu.example.com:11434', true, false from repos where full_name = ${ORCHARD.full_name}`
+      await page.goto('/settings#defaults')
+      await hydrated(page)
+      let before = await page.locator('select[name="models.heavy.provider"] option[selected]').textContent()
+      await chooseOption(page, 'Provider of heavy', { label })
+      await expect(saveBar(page).getByRole('listitem')).toHaveText([`Provider of heavy: ${before!.trim()} → ${label}`])
+    } finally {
+      await sql`delete from providers where label = ${label}`
+      await sql.end()
+    }
+  })
+
+  test('the screen of the GitHub App, from its card in the settings', async ({ page }) => {
+    let errors = watchConsole(page)
+    await signIn(page, 'octocat')
+    await page.goto('/settings#app')
+    let card = page.getByRole('region', { name: 'GitHub App health' })
+    await expect(card.getByText('Everything is in place')).toBeVisible()
+    await card.getByRole('link', { name: 'Open the GitHub App health' }).click()
+    await expect(page).toHaveURL(/\/settings\/app$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'GitHub App health' })).toBeVisible()
+    let app = page.getByRole('region', { name: 'GitHub App' })
+    await expect(app.getByText('Webhook URL')).toBeVisible()
+    await expect(app.getByText('Permissions')).toBeVisible()
+    await expectNoAxeViolations(page)
+    await page.getByRole('link', { name: 'Back to the settings' }).click()
+    await expect(page).toHaveURL(/\/settings#app$/)
+    expect(errors).toEqual([])
+  })
+})
+
+test.describe('the save bar without JavaScript (KNT-97)', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('stays under the trusted bots, and saves every section at once', async ({ page }) => {
+    await signIn(page, 'octocat')
+    await reset(page)
+    await page.goto('/settings')
+    let bar = saveBar(page)
+    await expect(bar).toBeVisible()
+    await expect(bar).toContainText('Will become settings v1')
+    await page.getByRole('region', { name: 'Cost cap' }).getByLabel('Alert threshold (%)').fill('70')
+    await page.getByRole('region', { name: /Trusted bots/ }).getByLabel('One login per line').fill('sakuga-agent[bot]\nrenovate')
+    await save(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Settings saved (v1)' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Cost cap' }).getByLabel('Alert threshold (%)')).toHaveValue('70')
+    await expect(page.getByRole('region', { name: /Trusted bots/ }).getByRole('listitem').filter({ hasText: 'renovate[bot]' })).toBeVisible()
+    // A save with no change writes no version.
+    await save(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Nothing to save' })).toBeVisible()
+    await expect(page.getByText(/settings v1, changed by octocat/)).toBeVisible()
   })
 })

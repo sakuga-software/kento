@@ -13,6 +13,7 @@ export const SIGNED_IN_SCREENS = [
   '/runners',
   '/costs',
   '/settings',
+  '/settings/app',
   '/settings/members',
   '/settings/organization',
   '/users/:login',

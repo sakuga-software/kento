@@ -3659,15 +3659,6 @@ a.finding-title:hover {
   font-size: var(--text-md);
   line-height: var(--leading-md);
 }
-.org-default-fields {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-2);
-}
-.org-default-fields .field:first-child {
-  grid-column: 1 / -1;
-}
 .permission-list svg,
 .app-status .status svg {
   flex: none;
@@ -3695,15 +3686,195 @@ a.finding-title:hover {
   .org-defaults {
     grid-row: auto;
   }
-  .org-default-fields {
-    grid-template-columns: 1fr;
-  }
   .org-default form {
     width: 100%;
   }
   .org-default .button {
     width: 100%;
     min-height: var(--control-h-touch);
+    justify-content: center;
+  }
+}
+
+/* KNT-97. The levels in one table: Level / Provider / Model / Fallback, then the line of the next job
+   of the level. Under 760 px each level is a block, and each cell names its column. */
+.levels-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--text-sm);
+}
+.levels-table thead th:nth-child(1) {
+  width: 17%;
+}
+.levels-table thead th:nth-child(2) {
+  width: 27%;
+}
+.levels-table thead th:nth-child(3) {
+  width: 30%;
+}
+.levels-table :is(.input, .select-box) {
+  width: 100%;
+  max-width: none;
+}
+.levels-table thead th {
+  padding: 0 var(--space-2) var(--space-2) 0;
+  border-bottom: 1px solid var(--ink);
+  color: var(--ink-muted);
+  font-weight: 400;
+  text-align: left;
+}
+.levels-table tbody th,
+.levels-table tbody td {
+  padding: var(--space-3) var(--space-2) 0 0;
+  text-align: left;
+  vertical-align: top;
+}
+.levels-table tbody th {
+  font-weight: 400;
+}
+.levels-table tbody th > * + * {
+  margin-top: var(--space-1);
+}
+.levels-table tbody th .tag {
+  display: table;
+}
+.levels-name {
+  display: block;
+  font-size: var(--text-md);
+  line-height: var(--control-h);
+}
+.levels-table .field-error {
+  margin: var(--space-1) 0 0;
+}
+.levels-table .levels-effective td {
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.levels-table .levels-level:last-child .levels-effective td {
+  border-bottom: 0;
+}
+.levels-table .effective-line {
+  margin: 0;
+}
+.levels-fallback-provider {
+  margin-top: var(--space-1);
+}
+.levels-fallback-provider > summary {
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.levels-fallback-provider[open] > summary {
+  margin-bottom: var(--space-2);
+}
+.levels-fallback-provider .field {
+  margin-bottom: var(--space-2);
+}
+.levels-fallback-provider .field-label {
+  font-size: var(--text-sm);
+}
+
+/* KNT-97. The save bar of the cost cap, the default values and the trusted bots. Without JavaScript it
+   stays under the trusted bots; settings.js sticks it to the bottom of the window from the first
+   change (.save-bar-live). */
+.save-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-4) var(--space-6);
+}
+.save-bar[hidden] {
+  display: none;
+}
+/* A field that takes the focus, or a link of the sidebar, does not stop under the bar. */
+html:has(.save-bar-live:not([hidden])) {
+  scroll-padding-bottom: 180px;
+}
+.save-bar-live {
+  position: sticky;
+  z-index: 5;
+  bottom: var(--space-4);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-2);
+}
+.save-bar-text {
+  display: grid;
+  flex: 1 1 320px;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.save-bar-text > * {
+  margin: 0;
+}
+.save-bar-title {
+  font-weight: 600;
+}
+.save-bar-title:empty {
+  display: none;
+}
+.save-bar-changes {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.save-bar-changes[hidden] {
+  display: none;
+}
+.save-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 760px) {
+  .levels-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .levels-table,
+  .levels-table tbody,
+  .levels-table tr,
+  .levels-table tbody th,
+  .levels-table tbody td {
+    display: block;
+    width: 100%;
+  }
+  .levels-table tbody th,
+  .levels-table tbody td {
+    padding-right: 0;
+  }
+  .levels-table tbody td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-1);
+    color: var(--ink-muted);
+    content: attr(data-label);
+  }
+  .levels-table tbody th {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .levels-table tbody th > * + * {
+    margin-top: 0;
+  }
+  .levels-table tbody th form {
+    flex-basis: 100%;
+  }
+  .save-bar {
+    padding: var(--space-4);
+  }
+  .save-bar-actions,
+  .save-bar-actions > * {
+    flex: 1 1 auto;
     justify-content: center;
   }
 }

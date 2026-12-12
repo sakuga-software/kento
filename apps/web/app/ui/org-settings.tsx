@@ -5,28 +5,59 @@ import { LEVELS, type Level } from '@kento-review/protocol'
 
 import { mention } from '../instance.ts'
 import type { AppStatus } from '../org-settings/app-status.ts'
-import { capAlerts, capReached, checkPermissions, missingEvents, REQUIRED_EVENTS, type CapPeriod } from '../org-settings/model.ts'
+import { capAlerts, capReached, type CapPeriod } from '../org-settings/model.ts'
 import { resetWhen } from '../org-settings/notice.ts'
-import type { DeliveryView, OrgSettingsView } from '../org-settings/store.ts'
+import type { OrgSettingsView } from '../org-settings/store.ts'
 import { kentoDefaults, SERVICE_PROVIDER, type ConfigField, type LevelModels } from '../repo-config/model.ts'
 import { effectiveLevel, type EffectiveLevel } from '../repo-config/effective.ts'
 import type { ProviderOption } from '../repo-config/providers.ts'
 import { pageRoutes as routes } from '../routes.ts'
+import { appHealth, AppState } from './app-health.tsx'
 import { Button, Choice, Input, Select, Textarea, buttonClass } from './controls.tsx'
 import { EffectiveLine } from './effective.tsx'
 import { FallbackProviderFields } from './fallback-provider.tsx'
 import { FormErrors, firstInvalid, focusIf, radioFocus } from './form-errors.tsx'
 import { describedBy, FieldMessage, ResetForm, VersionFields, versionLine } from './form-fields.tsx'
-import { agoOrDate, moneyInput, plural, usd, when } from './format.ts'
+import { moneyInput, usd, when } from './format.ts'
 import { AlertIcon, CheckIcon } from './icons.tsx'
 import { RESCORE_CHOICES } from './rescore-choices.ts'
-import { appStatusReason, deliveryReason, reasonSentence, TechDetails } from './reasons.tsx'
 
 /** The forms of the section, each one a `field` of `POST /settings/org`. */
 export const ORG_FIELDS = ['caps', 'trustedBots', 'level', 'models.lite', 'models.balanced', 'models.heavy', 'rescore'] as const
 export type OrgField = (typeof ORG_FIELDS)[number]
+/** KNT-97. The save bar sends every field of the section at once: `field=all`. */
+export const SAVE_ALL = 'all'
+export const ORG_SAVE_FIELDS = [...ORG_FIELDS, SAVE_ALL] as const
+export type OrgSaveField = (typeof ORG_SAVE_FIELDS)[number]
+/** The id of the form of the save bar: the fields of the sections name it in their `form` attribute. */
+export const SAVE_FORM_ID = 'org-settings'
 /** The defaults that "Back to the Kentō value" removes from the config of the org. */
 export const ORG_RESET_FIELDS = ['level', 'models.lite', 'models.balanced', 'models.heavy', 'rescore'] as const satisfies readonly ConfigField[]
+
+/** The fields of the form of a level, in the order of the focus. */
+const LEVEL_NAMES = ['provider', 'model', 'fallback', 'fallbackProvider', 'fallbackProviderModel'] as const
+
+/** The names of the fields of each form, in the order of the focus. In the save bar, a level prefixes its own: `models.lite.model`. */
+export const ORG_FIELD_NAMES: Record<OrgField, readonly string[]> = {
+  caps: ['dailyCapUsd', 'monthlyCapUsd', 'alertPct'],
+  level: ['defaultLevel'],
+  'models.lite': LEVEL_NAMES,
+  'models.balanced': LEVEL_NAMES,
+  'models.heavy': LEVEL_NAMES,
+  rescore: ['rescore'],
+  trustedBots: ['trustedBots'],
+}
+
+/** The prefix of the fields of a level in the form of the save bar. */
+export function levelPrefix(field: `models.${Level}`): string {
+  return `${field}.`
+}
+
+/** The names of the fields of a form in the form of the save bar. */
+export function saveBarNames(field: OrgField): string[] {
+  let names = ORG_FIELD_NAMES[field]
+  return field.startsWith('models.') ? names.map((name) => `${levelPrefix(field as `models.${Level}`)}${name}`) : [...names]
+}
 
 /** Where the page goes back after a form: the anchor of its section. */
 export function anchorOf(field: OrgField): string {
@@ -36,11 +67,11 @@ export function anchorOf(field: OrgField): string {
 }
 
 export type OrgNotice =
-  | { kind: 'saved' | 'reset'; version: number }
+  | { kind: 'saved' | 'reset' | 'unchanged'; version: number }
   | { kind: 'conflict'; version: number; updatedBy: string | null; updatedAt: Date | null }
 
 export interface OrgForm {
-  field: OrgField
+  field: OrgSaveField
   values: Record<string, string>
   errors: Record<string, string>
 }
@@ -68,22 +99,78 @@ const LEVEL_HINTS: Record<Level, string> = {
   heavy: `Reasons for longer, ${levelCost('heavy')}.`,
 }
 
-const PERMISSION_LABELS: Record<string, string> = {
-  contents: 'Contents',
-  pull_requests: 'Pull requests',
-  issues: 'Issues',
-  checks: 'Checks',
-  members: 'Members (organization)',
-  metadata: 'Metadata',
-}
-const ACCESS: Record<'read' | 'write', string> = { read: 'read', write: 'write' }
-
 /** "settings v3, changed by octocat on 29 Oct at 15:02". */
 export function orgVersionLine(view: Pick<OrgSettingsView, 'version' | 'updatedBy' | 'updatedAt'>): string {
   return versionLine({ name: 'settings', changed: 'changed', empty: 'settings v0, the values of Kentō' }, view)
 }
 
 const PERIOD_TEXT: Record<CapPeriod, string> = { day: 'Daily', month: 'Monthly' }
+
+/**
+ * KNT-97. The values that the page shows in the fields of a level: its own models, or what runs
+ * today when the org did not choose (the "Default" provider and its models).
+ */
+function levelValues(view: Pick<OrgSettingsView, 'config'>, level: Level, providers: readonly ProviderOption[]): Record<string, string> {
+  let set = view.config.models?.[level]
+  let effective = orgEffectiveLevels(view, providers)[level]
+  let shown: LevelModels = set ?? { provider: effective.provider.id, model: effective.model ?? '', fallback: effective.fallback }
+  return {
+    provider: shown.provider,
+    model: shown.model,
+    fallback: shown.fallback ?? '',
+    fallbackProvider: shown.fallbackProvider?.provider ?? '',
+    fallbackProviderModel: shown.fallbackProvider?.model ?? '',
+  }
+}
+
+/**
+ * KNT-97. The fields of the form of the save bar, as the page shows them before a change. The server
+ * compares the form with them: a form that nobody changed is not saved, and a level that kept the
+ * values of Kentō does not become "set for the org".
+ */
+export function orgFormValues(view: Pick<OrgSettingsView, 'caps' | 'trustedBots' | 'config'>, providers: readonly ProviderOption[]): Record<OrgField, Record<string, string>> {
+  let kento = kentoDefaults()
+  return {
+    caps: { dailyCapUsd: moneyInput(view.caps.dailyCapUsd), monthlyCapUsd: moneyInput(view.caps.monthlyCapUsd), alertPct: String(view.caps.alertPct) },
+    trustedBots: { trustedBots: view.trustedBots.join('\n') },
+    level: { defaultLevel: view.config.level ?? kento.level },
+    rescore: { rescore: (view.config.rescore ?? kento.rescore) ? 'on' : 'off' },
+    'models.lite': levelValues(view, 'lite', providers),
+    'models.balanced': levelValues(view, 'balanced', providers),
+    'models.heavy': levelValues(view, 'heavy', providers),
+  }
+}
+
+/** The values, the errors and the first field in error of one form of the section, after a form sent back. */
+interface FormPart {
+  values: Record<string, string>
+  errors: Record<string, string>
+  first: string | null
+}
+
+/**
+ * The part of a form sent back that belongs to `field`: the form of that field, or the save bar,
+ * whose fields of a level lose their prefix. Null: the form was another one.
+ */
+export function formPart(form: OrgForm | null, field: OrgField): FormPart | null {
+  if (!form) return null
+  let names = ORG_FIELD_NAMES[field]
+  if (form.field === field) return { values: form.values, errors: form.errors, first: firstInvalid(form.errors, names) }
+  if (form.field !== SAVE_ALL) return null
+  let full = saveBarNames(field)
+  let pick = (from: Record<string, string>) => {
+    let out: Record<string, string> = {}
+    names.forEach((name, i) => {
+      let value = from[full[i]!]
+      if (value !== undefined) out[name] = value
+    })
+    return out
+  }
+  // The page focuses one field: the first in error of the whole form.
+  let first = firstInvalid(form.errors, ORG_FIELDS.flatMap((f) => saveBarNames(f)))
+  let index = first === null ? -1 : full.indexOf(first)
+  return { values: pick(form.values), errors: pick(form.errors), first: index >= 0 ? names[index]! : null }
+}
 
 /**
  * The settings of the org (REV-13), above "Providers and keys": the cost limit, the defaults that
@@ -112,7 +199,7 @@ export function OrgSettingsSections(
 ) {
   return () => {
     let props = handle.props
-    let { view, now, notice, admin } = props
+    let { view, now, notice, admin, form } = props
     let spent = { dayUsd: view.costs.dayUsd, monthUsd: view.costs.monthUsd }
     let hit = capReached(view.caps, spent, now)
     let alerts = hit ? [] : capAlerts(view.caps, spent)
@@ -140,6 +227,7 @@ export function OrgSettingsSections(
           </div>
         ))}
         {notice ? <Notice notice={notice} /> : null}
+        {form ? <FormErrors errors={form.errors} /> : null}
         <div class="org-settings">
           <CapSection {...props} />
           {props.back ? <SectionsLink section="cap" label={props.back['cap'] ?? ''} /> : null}
@@ -147,7 +235,8 @@ export function OrgSettingsSections(
           {props.back ? <SectionsLink section="defaults" label={props.back['defaults'] ?? ''} /> : null}
           <BotsSection {...props} />
           {props.back ? <SectionsLink section="bots" label={props.back['bots'] ?? ''} /> : null}
-          <AppSection {...props} />
+          {admin ? <SaveBar csrf={props.csrf} version={view.version} pending={form?.field === SAVE_ALL} /> : null}
+          <AppSummary {...props} />
           {props.back ? <SectionsLink section="app" label={props.back['app'] ?? ''} /> : null}
         </div>
       </>
@@ -200,17 +289,40 @@ function usesServiceKey(props: Pick<OrgSectionProps, 'view' | 'providers'>): boo
   return Object.values(orgEffectiveLevels(props.view, props.providers)).some((e) => e.provider.id === SERVICE_PROVIDER && e.provider.serviceHoldsKey)
 }
 
+/** A text field of the form of the save bar, with its label for the list of the changes. */
+function CapField(handle: Handle<{ id: string; name: string; label: string; hint: string; numeric?: boolean; part: FormPart }>) {
+  return () => {
+    let { id, name, label, hint, numeric, part } = handle.props
+    let error = part.errors[name]
+    return (
+      <div class="field">
+        <label class="field-label" for={id}>
+          {label}
+        </label>
+        <Input
+          class="config-cap"
+          id={id}
+          name={name}
+          form={SAVE_FORM_ID}
+          data-label={label}
+          data-empty={numeric ? undefined : 'no cap'}
+          value={part.values[name] ?? ''}
+          inputMode={numeric ? 'numeric' : 'decimal'}
+          autoComplete="off"
+          {...focusIf(part.first, name)}
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={describedBy(id, error, true)}
+        />
+        <FieldMessage id={id} error={error} hint={hint} />
+      </div>
+    )
+  }
+}
+
 function CapSection(handle: Handle<SectionProps>) {
   return () => {
-    let { view, admin, csrf, form } = handle.props
-    let mine = form?.field === 'caps' ? form : null
-    let errors = mine?.errors ?? {}
-    let first = firstInvalid(errors, ['dailyCapUsd', 'monthlyCapUsd', 'alertPct'])
-    let values = mine?.values ?? {
-      dailyCapUsd: moneyInput(view.caps.dailyCapUsd),
-      monthlyCapUsd: moneyInput(view.caps.monthlyCapUsd),
-      alertPct: String(view.caps.alertPct),
-    }
+    let { view, admin, form, providers } = handle.props
+    let part = formPart(form, 'caps') ?? { values: orgFormValues(view, providers).caps, errors: {}, first: null }
     return (
       <section class="card config-card" id="cap" aria-labelledby="cap-title" tabIndex={-1}>
         <header class="config-card-head">
@@ -245,67 +357,12 @@ function CapSection(handle: Handle<SectionProps>) {
           {usesServiceKey(handle.props) ? ' The OpenRouter key of the service also has its own limit of $10 per day, for the levels that use it.' : null}
         </p>
         {admin ? (
-          <form method="post" action={routes.orgSettingsSave.href()} noValidate>
-            <VersionFields csrf={csrf} version={view.version} field="caps" />
-            <FormErrors errors={errors} />
-            {/* REV-91: the three limits on one line, each with a short hint. */}
-            <div class="cap-fields">
-              <div class="field">
-                <label class="field-label" for="cap-day">
-                  Daily cap ($)
-                </label>
-                <Input
-                  class="config-cap"
-                  id="cap-day"
-                  name="dailyCapUsd"
-                  value={values.dailyCapUsd ?? ''}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  {...focusIf(first, 'dailyCapUsd')}
-                  aria-invalid={errors.dailyCapUsd ? 'true' : undefined}
-                  aria-describedby={describedBy('cap-day', errors.dailyCapUsd, true)}
-                />
-                <FieldMessage id="cap-day" error={errors.dailyCapUsd} hint="Set back to zero at midnight UTC." />
-              </div>
-              <div class="field">
-                <label class="field-label" for="cap-month">
-                  Monthly cap ($)
-                </label>
-                <Input
-                  class="config-cap"
-                  id="cap-month"
-                  name="monthlyCapUsd"
-                  value={values.monthlyCapUsd ?? ''}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  {...focusIf(first, 'monthlyCapUsd')}
-                  aria-invalid={errors.monthlyCapUsd ? 'true' : undefined}
-                  aria-describedby={describedBy('cap-month', errors.monthlyCapUsd, true)}
-                />
-                <FieldMessage id="cap-month" error={errors.monthlyCapUsd} hint="Calendar month, in UTC." />
-              </div>
-              <div class="field">
-                <label class="field-label" for="cap-alert">
-                  Alert threshold (%)
-                </label>
-                <Input
-                  class="config-cap"
-                  id="cap-alert"
-                  name="alertPct"
-                  value={values.alertPct ?? ''}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  {...focusIf(first, 'alertPct')}
-                  aria-invalid={errors.alertPct ? 'true' : undefined}
-                  aria-describedby={describedBy('cap-alert', errors.alertPct, true)}
-                />
-                <FieldMessage id="cap-alert" error={errors.alertPct} hint="Warns before the cap." />
-              </div>
-            </div>
-            <Button variant="primary" type="submit">
-              Save the cap
-            </Button>
-          </form>
+          // REV-91: the three limits on one line, each with a short hint. KNT-97: the save bar sends them.
+          <div class="cap-fields">
+            <CapField id="cap-day" name="dailyCapUsd" label="Daily cap ($)" hint="Set back to zero at midnight UTC." part={part} />
+            <CapField id="cap-month" name="monthlyCapUsd" label="Monthly cap ($)" hint="Calendar month, in UTC." part={part} />
+            <CapField id="cap-alert" name="alertPct" label="Alert threshold (%)" hint="Warns before the cap." numeric part={part} />
+          </div>
         ) : (
           <p>
             {view.caps.dailyCapUsd === null ? 'No daily cap' : `${usd(view.caps.dailyCapUsd)} per day`},{' '}
@@ -323,8 +380,10 @@ function DefaultsSection(handle: Handle<SectionProps>) {
     let { view, admin, csrf, form, providers } = handle.props
     let kento = kentoDefaults()
     let level = view.config.level ?? kento.level
-    let mine = form?.field === 'level' ? form : null
-    let selected = mine?.values.defaultLevel ?? level
+    let part = formPart(form, 'level')
+    let selected = part?.values.defaultLevel ?? level
+    let error = part?.errors.defaultLevel
+    let effective = orgEffectiveLevels(view, providers)
     return (
       <section class="card config-card org-defaults" id="defaults" aria-labelledby="defaults-title" tabIndex={-1}>
         <header class="config-card-head">
@@ -342,36 +401,30 @@ function DefaultsSection(handle: Handle<SectionProps>) {
           </div>
           {admin ? (
             <>
-              <form method="post" action={routes.orgSettingsSave.href()}>
-                <VersionFields csrf={csrf} version={view.version} field="level" />
-                <FormErrors errors={mine?.errors ?? {}} />
-                <fieldset class="field" aria-describedby={mine?.errors.defaultLevel ? 'org-level-error' : undefined}>
-                  <legend class="visually-hidden">Level of a push</legend>
-                  {LEVELS.map((key) => (
-                    <Choice
-                      type="radio"
-                      name="defaultLevel"
-                      value={key}
-                      checked={key === selected}
-                      autoFocus={mine?.errors.defaultLevel && key === radioFocus(selected, LEVELS) ? true : undefined}
-                      label={
-                        <>
-                          <strong class="mono">{key}</strong>. {LEVEL_HINTS[key]}
-                        </>
-                      }
-                    />
-                  ))}
-                  {mine?.errors.defaultLevel ? (
-                    <p class="field-error" id="org-level-error">
-                      {mine.errors.defaultLevel}
-                    </p>
-                  ) : null}
-                </fieldset>
-                {/* A row of the section: a secondary button (REV-29, one primary action per section at most). */}
-                <Button type="submit">
-                  Save the level
-                </Button>
-              </form>
+              <fieldset class="field" aria-describedby={error ? 'org-level-error' : undefined}>
+                <legend class="visually-hidden">Level of a push</legend>
+                {LEVELS.map((key) => (
+                  <Choice
+                    type="radio"
+                    name="defaultLevel"
+                    value={key}
+                    form={SAVE_FORM_ID}
+                    data-label="Level of a push"
+                    checked={key === selected}
+                    autoFocus={part?.first === 'defaultLevel' && key === radioFocus(selected, LEVELS) ? true : undefined}
+                    label={
+                      <>
+                        <strong class="mono">{key}</strong>. {LEVEL_HINTS[key]}
+                      </>
+                    }
+                  />
+                ))}
+                {error ? (
+                  <p class="field-error" id="org-level-error">
+                    {error}
+                  </p>
+                ) : null}
+              </fieldset>
               {view.config.level !== undefined ? <OrgReset csrf={csrf} version={view.version} field="level" label="the level" /> : null}
             </>
           ) : (
@@ -380,26 +433,42 @@ function DefaultsSection(handle: Handle<SectionProps>) {
             </p>
           )}
         </div>
-        {LEVELS.map((key) => (
-          <LevelDefault
-            level={key}
-            value={view.config.models?.[key] ?? kento.models[key]}
-            set={view.config.models?.[key] !== undefined}
-            effective={orgEffectiveLevels(view, providers)[key]}
-            providers={providers}
-            admin={admin}
-            csrf={csrf}
-            version={view.version}
-            form={form?.field === `models.${key}` ? form : null}
-          />
-        ))}
+        {/* KNT-97: one table, Level / Provider / Model / Fallback, in place of a block per level. */}
+        <div class="org-default org-levels">
+          <h3 class="org-default-title">Provider and models of each level</h3>
+          <table class="levels-table">
+            <thead>
+              <tr>
+                <th scope="col">Level</th>
+                <th scope="col">Provider</th>
+                <th scope="col">Model</th>
+                <th scope="col">Fallback</th>
+              </tr>
+            </thead>
+            {LEVELS.map((key) => (
+              <LevelRows
+                level={key}
+                set={view.config.models?.[key] !== undefined}
+                effective={effective[key]}
+                values={formPart(form, `models.${key}`) ?? { values: levelValues(view, key, providers), errors: {}, first: null }}
+                providers={providers}
+                admin={admin}
+                csrf={csrf}
+                version={view.version}
+              />
+            ))}
+          </table>
+          {admin ? (
+            <p class="hint">A level that you change is set for the organization: it no longer follows the "Default" provider.</p>
+          ) : null}
+        </div>
         <RescoreDefault
           value={view.config.rescore ?? kento.rescore}
           set={view.config.rescore !== undefined}
           admin={admin}
           csrf={csrf}
           version={view.version}
-          form={form?.field === 'rescore' ? form : null}
+          part={formPart(form, 'rescore')}
         />
       </section>
     )
@@ -407,11 +476,12 @@ function DefaultsSection(handle: Handle<SectionProps>) {
 }
 
 /** KNT-213. Whether a `reject` that dismisses a finding re-scores the last review, for the repos that do not set it. */
-function RescoreDefault(handle: Handle<{ value: boolean; set: boolean; admin: boolean; csrf: string; version: number; form: OrgForm | null }>) {
+function RescoreDefault(handle: Handle<{ value: boolean; set: boolean; admin: boolean; csrf: string; version: number; part: FormPart | null }>) {
   return () => {
-    let { value, set, admin, csrf, version, form } = handle.props
+    let { value, set, admin, csrf, version, part } = handle.props
     let current = value ? 'on' : 'off'
-    let selected = form?.values.rescore ?? current
+    let selected = part?.values.rescore ?? current
+    let error = part?.errors.rescore
     let shown = RESCORE_CHOICES.find((c) => c.value === current)!
     return (
       <div class="org-default" id="org-rescore" tabIndex={-1}>
@@ -421,33 +491,31 @@ function RescoreDefault(handle: Handle<{ value: boolean; set: boolean; admin: bo
         </div>
         {admin ? (
           <>
-            <form method="post" action={routes.orgSettingsSave.href()}>
-              <VersionFields csrf={csrf} version={version} field="rescore" />
-              <FormErrors errors={form?.errors ?? {}} />
-              <fieldset class="field" aria-describedby={form?.errors.rescore ? 'org-rescore-error' : undefined}>
-                <legend class="visually-hidden">Score after a reject</legend>
-                {RESCORE_CHOICES.map((choice) => (
-                  <Choice
-                    type="radio"
-                    name="rescore"
-                    value={choice.value}
-                    checked={choice.value === selected}
-                    autoFocus={form?.errors.rescore && choice.value === radioFocus(selected, ['on', 'off']) ? true : undefined}
-                    label={
-                      <>
-                        <strong>{choice.title}</strong>. {choice.text}
-                      </>
-                    }
-                  />
-                ))}
-                {form?.errors.rescore ? (
-                  <p class="field-error" id="org-rescore-error">
-                    {form.errors.rescore}
-                  </p>
-                ) : null}
-              </fieldset>
-              <Button type="submit">Save the score after a reject</Button>
-            </form>
+            <fieldset class="field" aria-describedby={error ? 'org-rescore-error' : undefined}>
+              <legend class="visually-hidden">Score after a reject</legend>
+              {RESCORE_CHOICES.map((choice) => (
+                <Choice
+                  type="radio"
+                  name="rescore"
+                  value={choice.value}
+                  form={SAVE_FORM_ID}
+                  data-label="Score after a reject"
+                  data-text={choice.title}
+                  checked={choice.value === selected}
+                  autoFocus={part?.first === 'rescore' && choice.value === radioFocus(selected, ['on', 'off']) ? true : undefined}
+                  label={
+                    <>
+                      <strong>{choice.title}</strong>. {choice.text}
+                    </>
+                  }
+                />
+              ))}
+              {error ? (
+                <p class="field-error" id="org-rescore-error">
+                  {error}
+                </p>
+              ) : null}
+            </fieldset>
             {set ? <OrgReset csrf={csrf} version={version} field="rescore" label="the score after a reject" /> : null}
           </>
         ) : (
@@ -469,131 +537,134 @@ function OrgReset(handle: Handle<{ csrf: string; version: number; field: OrgFiel
   return () => <ResetForm action={routes.orgSettingsReset.href()} to="Kentō" {...handle.props} />
 }
 
-function LevelDefault(
+/**
+ * KNT-97. A level in the table: its row (provider, model, fallback, and the fallback provider of
+ * KNT-161 folded under the fallback), then a row with what its next job runs (REV-27).
+ */
+function LevelRows(
   handle: Handle<{
     level: Level
-    value: LevelModels
     set: boolean
     effective: EffectiveLevel
+    values: FormPart
     providers: ProviderOption[]
     admin: boolean
     csrf: string
     version: number
-    form: OrgForm | null
   }>,
 ) {
   return () => {
-    let { level, value, set, effective, providers, admin, csrf, version, form } = handle.props
-    let errors = form?.errors ?? {}
-    let first = firstInvalid(errors, ['provider', 'model', 'fallback', 'fallbackProvider', 'fallbackProviderModel'])
-    // A level without a choice shows what runs today: the "Default" provider and its models.
-    let shown: LevelModels = set ? value : { provider: effective.provider.id, model: effective.model ?? '', fallback: effective.fallback }
-    let values = form?.values ?? {
-      provider: shown.provider,
-      model: shown.model,
-      fallback: shown.fallback ?? '',
-      fallbackProvider: shown.fallbackProvider?.provider ?? '',
-      fallbackProviderModel: shown.fallbackProvider?.model ?? '',
-    }
+    let { level, set, effective, providers, admin, csrf, version } = handle.props
+    let { values, errors, first } = handle.props.values
+    let field = `models.${level}` as const
+    let prefix = levelPrefix(field)
     let id = `org-${level}`
     let selected = values.provider ?? ''
+    let providerLabel = providers.find((p) => p.id === selected)?.label ?? selected
+    let fallbackProvider = values.fallbackProvider ?? ''
+    let fallbackOpen = fallbackProvider !== '' || Boolean(errors.fallbackProvider || errors.fallbackProviderModel)
+    let textField = (name: 'model' | 'fallback', label: string, empty?: string) => (
+      <>
+        <label class="visually-hidden" for={`${id}-${name}`}>
+          {label} of {level}
+        </label>
+        <Input
+          class="mono"
+          id={`${id}-${name}`}
+          name={`${prefix}${name}`}
+          form={SAVE_FORM_ID}
+          data-label={`${label} of ${level}`}
+          data-empty={empty}
+          placeholder={empty}
+          value={values[name] ?? ''}
+          maxLength={200}
+          autoComplete="off"
+          spellCheck={false}
+          {...focusIf(first, name)}
+          aria-invalid={errors[name] ? 'true' : undefined}
+          aria-describedby={describedBy(`${id}-${name}`, errors[name], false)}
+        />
+        <FieldMessage id={`${id}-${name}`} error={errors[name]} />
+      </>
+    )
     return (
-      <div class="org-default" id={id} tabIndex={-1}>
-        <div class="config-card-head">
-          <h3 class="org-default-title mono">{level}</h3>
-          <OrgSource set={set} />
-        </div>
-        <EffectiveLine effective={effective} scope="org" source={set ? 'org' : 'kento'} />
-        {admin ? (
-          <>
-            <form method="post" action={routes.orgSettingsSave.href()} noValidate>
-              <VersionFields csrf={csrf} version={version} field={`models.${level}`} />
-              <FormErrors errors={errors} />
-              <div class="org-default-fields">
-                <div class="field">
-                  <label class="field-label" for={`${id}-provider`}>
-                    Provider
-                  </label>
-                  <Select
-                    id={`${id}-provider`}
-                    name="provider"
-                    {...focusIf(first, 'provider')}
-                    aria-invalid={errors.provider ? 'true' : undefined}
-                    aria-describedby={describedBy(`${id}-provider`, errors.provider, providers.some((p) => p.id === selected))}
-                  >
-                    {providers.map((p) => (
-                      <option value={p.id} selected={p.id === selected}>
-                        {p.label}
-                      </option>
-                    ))}
-                    {selected && !providers.some((p) => p.id === selected) ? (
-                      <option value={selected} selected>
-                        {selected} (not available)
-                      </option>
-                    ) : null}
-                  </Select>
-                  <FieldMessage id={`${id}-provider`} error={errors.provider} hint={providers.find((p) => p.id === selected)?.hint} />
-                </div>
-                <div class="field">
-                  <label class="field-label" for={`${id}-model`}>
-                    Model
-                  </label>
-                  <Input
-                    class="mono"
-                    id={`${id}-model`}
-                    name="model"
-                    value={values.model ?? ''}
-                    maxLength={200}
-                    autoComplete="off"
-                    spellCheck={false}
-                    {...focusIf(first, 'model')}
-                    aria-invalid={errors.model ? 'true' : undefined}
-                    aria-describedby={describedBy(`${id}-model`, errors.model, false)}
+      <tbody class="levels-level">
+        <tr id={id} tabIndex={-1}>
+          <th scope="row" data-label="Level">
+            <span class="mono levels-name">{level}</span>
+            <OrgSource set={set} />
+            {admin && set ? <OrgReset csrf={csrf} version={version} field={field} label={level} /> : null}
+          </th>
+          <td data-label="Provider">
+            {admin ? (
+              <>
+                <label class="visually-hidden" for={`${id}-provider`}>
+                  Provider of {level}
+                </label>
+                <Select
+                  id={`${id}-provider`}
+                  name={`${prefix}provider`}
+                  form={SAVE_FORM_ID}
+                  data-label={`Provider of ${level}`}
+                  {...focusIf(first, 'provider')}
+                  aria-invalid={errors.provider ? 'true' : undefined}
+                  aria-describedby={describedBy(`${id}-provider`, errors.provider, false)}
+                >
+                  {providers.map((p) => (
+                    <option value={p.id} selected={p.id === selected}>
+                      {p.label}
+                    </option>
+                  ))}
+                  {selected && !providers.some((p) => p.id === selected) ? (
+                    <option value={selected} selected>
+                      {selected} (not available)
+                    </option>
+                  ) : null}
+                </Select>
+                <FieldMessage id={`${id}-provider`} error={errors.provider} />
+              </>
+            ) : (
+              providerLabel
+            )}
+          </td>
+          <td data-label="Model">{admin ? textField('model', 'Model') : <span class="mono">{values.model || 'none'}</span>}</td>
+          <td data-label="Fallback">
+            {admin ? (
+              <>
+                {textField('fallback', 'Fallback', 'none')}
+                <details class="levels-fallback-provider" open={fallbackOpen}>
+                  <summary>On a usage limit</summary>
+                  <FallbackProviderFields
+                    id={id}
+                    providers={providers.filter((p) => p.id !== selected)}
+                    values={values}
+                    errors={errors}
+                    first={first}
+                    saveBar={{ form: SAVE_FORM_ID, prefix, level }}
                   />
-                  <FieldMessage id={`${id}-model`} error={errors.model} />
-                </div>
-                <div class="field">
-                  <label class="field-label" for={`${id}-fallback`}>
-                    Fallback
-                  </label>
-                  <Input
-                    class="mono"
-                    id={`${id}-fallback`}
-                    name="fallback"
-                    value={values.fallback ?? ''}
-                    maxLength={200}
-                    autoComplete="off"
-                    spellCheck={false}
-                    {...focusIf(first, 'fallback')}
-                    aria-invalid={errors.fallback ? 'true' : undefined}
-                    aria-describedby={describedBy(`${id}-fallback`, errors.fallback, true)}
-                  />
-                  <FieldMessage id={`${id}-fallback`} error={errors.fallback} hint="Leave it empty for no fallback." />
-                </div>
-                <FallbackProviderFields id={id} providers={providers.filter((p) => p.id !== selected)} values={values} errors={errors} first={first} />
-              </div>
-              {set ? null : (
-                <p class="hint">
-                  "Save" fixes this choice for the organization, and the level no longer follows the "Default" provider.
-                </p>
-              )}
-              <Button type="submit">
-                Save<span class="visually-hidden"> the model {level}</span>
-              </Button>
-            </form>
-            {set ? <OrgReset csrf={csrf} version={version} field={`models.${level}`} label={level} /> : null}
-          </>
-        ) : null}
-      </div>
+                </details>
+              </>
+            ) : (
+              <span class="mono">{values.fallback || 'none'}</span>
+            )}
+          </td>
+        </tr>
+        <tr class="levels-effective">
+          <td colSpan={4}>
+            <EffectiveLine effective={effective} scope="org" source={set ? 'org' : 'kento'} />
+          </td>
+        </tr>
+      </tbody>
     )
   }
 }
 
 function BotsSection(handle: Handle<SectionProps>) {
   return () => {
-    let { view, admin, csrf, form } = handle.props
-    let mine = form?.field === 'trustedBots' ? form : null
-    let value = mine?.values.trustedBots ?? view.trustedBots.join('\n')
+    let { view, admin, form } = handle.props
+    let part = formPart(form, 'trustedBots')
+    let value = part?.values.trustedBots ?? view.trustedBots.join('\n')
+    let error = part?.errors.trustedBots
     return (
       <section class="card config-card" id="bots" aria-labelledby="bots-title" tabIndex={-1}>
         <header class="config-card-head">
@@ -615,211 +686,92 @@ function BotsSection(handle: Handle<SectionProps>) {
           </ul>
         )}
         {admin ? (
-          <form method="post" action={routes.orgSettingsSave.href()} noValidate>
-            <VersionFields csrf={csrf} version={view.version} field="trustedBots" />
-            <FormErrors errors={mine?.errors ?? {}} />
-            <div class="field">
-              <label class="field-label" for="trusted-bots">
-                One login per line
-              </label>
-              <Textarea
-                class="mono config-paths"
-                id="trusted-bots"
-                name="trustedBots"
-                rows={4}
-                spellCheck={false}
-                autoFocus={mine?.errors.trustedBots ? true : undefined}
-                aria-invalid={mine?.errors.trustedBots ? 'true' : undefined}
-                aria-describedby={describedBy('trusted-bots', mine?.errors.trustedBots, true)}
-                value={value}
-              ></Textarea>
-              <FieldMessage id="trusted-bots" error={mine?.errors.trustedBots} hint={'For example renovate[bot]. Kentō adds "[bot]" if it is missing.'} />
-            </div>
-            <Button variant="primary" type="submit">
-              Save the bots
-            </Button>
-          </form>
+          <div class="field">
+            <label class="field-label" for="trusted-bots">
+              One login per line
+            </label>
+            <Textarea
+              class="mono config-paths"
+              id="trusted-bots"
+              name="trustedBots"
+              form={SAVE_FORM_ID}
+              data-label="Trusted bots"
+              data-empty="none"
+              rows={4}
+              spellCheck={false}
+              autoFocus={part?.first === 'trustedBots' ? true : undefined}
+              aria-invalid={error ? 'true' : undefined}
+              aria-describedby={describedBy('trusted-bots', error, true)}
+              value={value}
+            ></Textarea>
+            <FieldMessage id="trusted-bots" error={error} hint={'For example renovate[bot]. Kentō adds "[bot]" if it is missing.'} />
+          </div>
         ) : null}
       </section>
     )
   }
 }
 
-function deliveryText(delivery: DeliveryView): string {
-  return `${delivery.event}${delivery.action ? `.${delivery.action}` : ''} · ${delivery.status} ${delivery.outcome}`
-}
-
-function DeliveryLine(handle: Handle<{ delivery: DeliveryView | null; now: Date }>) {
+/**
+ * KNT-97. One save bar for the cost cap, the default values and the trusted bots: the form whose id
+ * the fields name. Without JavaScript it stays under the trusted bots, with its button. settings.js
+ * shows it at the bottom of the window from the first change, with the list of the changes.
+ */
+function SaveBar(handle: Handle<{ csrf: string; version: number; pending: boolean }>) {
   return () => {
-    let { delivery, now } = handle.props
-    if (!delivery) return <>None in the last 30 days.</>
-    let reason = deliveryReason(delivery)
+    let { csrf, version, pending } = handle.props
     return (
-      <>
-        <span class="mono">{deliveryText(delivery)}</span>{' '}
-        <time dateTime={delivery.receivedAt.toISOString()} title={when(delivery.receivedAt)}>
-          {agoOrDate(delivery.receivedAt, now)}
-        </time>
-        {reason ? <span class="hint delivery-reason">{reasonSentence(reason)}</span> : null}
-        <TechDetails raw={reason?.raw ?? null} />
-      </>
+      <form
+        id={SAVE_FORM_ID}
+        class="card save-bar"
+        method="post"
+        action={routes.orgSettingsSave.href()}
+        noValidate
+        aria-label="Save the settings"
+        data-save-bar=""
+        data-pending={pending ? '' : undefined}
+      >
+        <VersionFields csrf={csrf} version={version} field={SAVE_ALL} />
+        <div class="save-bar-text">
+          <p class="save-bar-title" data-save-summary="" aria-live="polite">
+            {pending ? 'Nothing is saved yet' : 'The cost cap, the default values and the trusted bots'}
+          </p>
+          <p class="hint">
+            Will become settings v{version + 1}. A job already in the queue keeps its own values.
+          </p>
+          <ul class="save-bar-changes" data-save-list="" hidden></ul>
+        </div>
+        <div class="save-bar-actions">
+          <a class={buttonClass()} href={routes.settings.href()}>
+            Cancel changes
+          </a>
+          <Button variant="primary" type="submit">
+            Save
+          </Button>
+        </div>
+      </form>
     )
   }
 }
 
-function AppSection(handle: Handle<SectionProps>) {
+/** KNT-97. The state of the GitHub App, and the link to its own screen. */
+function AppSummary(handle: Handle<SectionProps>) {
   return () => {
-    let { view, app, webhookUrl, webhookSecret, version, commit, now } = handle.props
-    let status = app?.ok ? app.status : null
-    let appError = app && !app.ok ? appStatusReason(app.error) : null
-    let permissions = status ? checkPermissions(status.installation.permissions) : []
-    let missing = status ? missingEvents(status.installation.events) : []
-    let urlMismatch = status?.webhook && webhookUrl ? status.webhook.url !== webhookUrl : false
-    let suspended = view.suspendedAt ?? status?.installation.suspendedAt ?? null
-    let sslOff = status?.webhook ? !status.webhook.sslVerified : false
-    let problems = permissions.filter((p) => !p.ok).length + missing.length + (urlMismatch ? 1 : 0) + (sslOff ? 1 : 0) + (suspended ? 1 : 0)
+    let { problems } = appHealth(handle.props)
     return (
-      <section class="card config-card app-status" id="app" aria-labelledby="app-title" tabIndex={-1}>
+      <section class="card config-card app-summary" id="app" aria-labelledby="app-title" tabIndex={-1}>
         <header class="config-card-head">
           <h2 class="section-title" id="app-title">
-            GitHub App
+            GitHub App health
           </h2>
-          {status ? (
-            problems === 0 ? (
-              <span class="status status-online">
-                <CheckIcon /> Everything is in place
-              </span>
-            ) : (
-              <span class="status status-alert">
-                <AlertIcon /> {problems} {plural(problems, 'item')} to fix
-              </span>
-            )
-          ) : (
-            <span class="status status-stale">GitHub state unknown</span>
-          )}
+          <AppState problems={problems} />
         </header>
-        {appError ? (
-          <div class="hint" role="note">
-            <p>{reasonSentence(appError)}</p>
-            <TechDetails raw={appError.raw} />
-          </div>
-        ) : null}
-        {!app ? (
-          <p class="hint" role="note">
-            The service has no GitHub App (<span class="mono">GITHUB_APP_ID</span>). It reads neither its permissions nor its webhook.
-          </p>
-        ) : null}
-        <dl class="config-facts">
-          {/* KNT-149: the ids of the parts are the links under "GitHub App" in the sidebar. */}
-          <div id="app-installation" tabIndex={-1}>
-            <dt>Installation</dt>
-            <dd>
-              {status ? (
-                <a href={status.installation.htmlUrl}>
-                  {view.login} · no. {view.githubInstallationId}
-                </a>
-              ) : (
-                <>
-                  {view.login} · no. {view.githubInstallationId}
-                </>
-              )}
-              {suspended ? <span class="tag tag-alert">suspended</span> : null} · {view.repos.total} visible {plural(view.repos.total, 'repo')}
-              {status ? (status.installation.repositorySelection === 'all' ? ' (all)' : ' (chosen)') : ''}, {view.repos.enabled} enabled
-            </dd>
-          </div>
-          <div id="app-webhook" tabIndex={-1}>
-            <dt>Webhook URL</dt>
-            <dd>
-              <span class="mono">{status?.webhook?.url ?? webhookUrl ?? 'unknown'}</span>
-              {urlMismatch ? (
-                <span class="field-error">
-                  Kentō expects <span class="mono">{webhookUrl}</span>
-                </span>
-              ) : null}
-              {status?.webhook && !status.webhook.sslVerified ? <span class="tag tag-alert">SSL not verified</span> : null}
-            </dd>
-          </div>
-          <div>
-            <dt>Signature</dt>
-            <dd>
-              {webhookSecret
-                ? 'Checked on each delivery (X-Hub-Signature-256). A delivery with a wrong signature gets 401, and Kentō does not keep it.'
-                : 'Not configured (GITHUB_WEBHOOK_SECRET), and the webhook answers 503.'}
-            </dd>
-          </div>
-          <div id="app-deliveries" tabIndex={-1}>
-            <dt>Last event</dt>
-            <dd>
-              <DeliveryLine delivery={view.deliveries.last} now={now} />
-            </dd>
-          </div>
-          <div>
-            <dt>Last push or PR</dt>
-            <dd>
-              <DeliveryLine delivery={view.deliveries.lastPullRequest} now={now} />
-            </dd>
-          </div>
-          <div>
-            <dt>Failures in 24 h</dt>
-            <dd>
-              <strong>{view.deliveries.failures24h}</strong> of {view.deliveries.total24h} {plural(view.deliveries.total24h, 'delivery', 'deliveries')}
-              {view.deliveries.lastFailure ? (
-                <>
-                  <span class="hint"> · last failure </span>
-                  <DeliveryLine delivery={view.deliveries.lastFailure} now={now} />
-                </>
-              ) : null}
-            </dd>
-          </div>
-          {status ? (
-            <div id="app-permissions" tabIndex={-1}>
-              <dt>Permissions</dt>
-              <dd>
-                <ul class="permission-list">
-                  {permissions.map((p) => (
-                    <li>
-                      {p.ok ? <CheckIcon /> : <AlertIcon />} {PERMISSION_LABELS[p.name] ?? p.name}: {ACCESS[p.needed]}
-                      {p.ok ? null : <span class="field-error">, granted: {p.granted ? ACCESS[p.granted] : 'nothing'}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </dd>
-            </div>
-          ) : null}
-          {status ? (
-            <div>
-              <dt>Events</dt>
-              <dd>
-                {REQUIRED_EVENTS.map((event) => (
-                  <span class={`tag ${missing.includes(event) ? 'tag-alert' : 'tag-ok'}`}>
-                    {event}
-                    {missing.includes(event) ? ': not subscribed' : ''}
-                  </span>
-                ))}
-              </dd>
-            </div>
-          ) : null}
-          <div>
-            <dt>Service</dt>
-            <dd>
-              Dokploy, project Kentō, application <span class="mono">web</span> · version <span class="mono">{version}</span>
-              {commit ? (
-                <>
-                  {' '}
-                  · commit <span class="mono">{commit.slice(0, 9)}</span>
-                </>
-              ) : null}
-            </dd>
-          </div>
-        </dl>
-        {status ? (
-          <p>
-            <a class={buttonClass()} href={status.deliveriesUrl}>
-              Redeliver from the page of the App
-            </a>{' '}
-            <span class="hint">Open "Recent Deliveries", choose a delivery, then "Redeliver".</span>
-          </p>
-        ) : null}
+        <p class="hint">The installation, the webhook, the deliveries and the permissions have their own screen.</p>
+        <p>
+          <a class={buttonClass()} href={routes.settingsApp.href()}>
+            Open the GitHub App health
+          </a>
+        </p>
       </section>
     )
   }
@@ -837,6 +789,15 @@ function Notice(handle: Handle<{ notice: OrgNotice }>) {
           <p>
             <strong>The settings changed in the meantime</strong> (v{notice.version}, changed{by}
             {at}). Nothing was saved. Read the values below again, then try again.
+          </p>
+        </div>
+      )
+    }
+    if (notice.kind === 'unchanged') {
+      return (
+        <div class="banner banner-info" role="status">
+          <p>
+            <strong>Nothing to save</strong>: the values are the ones of settings v{notice.version}.
           </p>
         </div>
       )

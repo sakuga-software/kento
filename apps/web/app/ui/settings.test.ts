@@ -529,7 +529,7 @@ describe('the sidebar of the settings (KNT-149)', () => {
         ['cap', 'Costs and cap', []],
         ['defaults', 'Levels and models', ['org-level', 'org-lite', 'org-balanced', 'org-heavy']],
         ['bots', 'Trusted bots', []],
-        ['app', 'GitHub App', ['app-installation', 'app-webhook', 'app-deliveries', 'app-permissions']],
+        ['app', 'GitHub App health', []],
         ['org-rules', 'Org rules', ['org-rule-new']],
         ['providers', 'Providers and keys', [`provider-${ID}`, 'provider-8f1d6c2e-9a4b-4c3d-8e2f-1a2b3c4d5e6f', 'new-provider']],
       ],
@@ -540,14 +540,14 @@ describe('the sidebar of the settings (KNT-149)', () => {
     )
   })
 
-  it('links only to the parts on the page: no form for a member, no permissions while GitHub does not answer', () => {
+  it('links only to the parts on the page: no form for a member, and the parts of the App are on its own screen (KNT-97)', () => {
     let member = settingsSections({ org: { app: null }, rules: { count: 0 }, providers, admin: false })
-    assert.deepEqual(member.find((s) => s.id === 'app')!.items.map((i) => i.id), ['app-installation', 'app-webhook', 'app-deliveries'])
+    assert.deepEqual(member.find((s) => s.id === 'app')!.items, [])
     assert.deepEqual(member.find((s) => s.id === 'org-rules')!.items, [])
     assert.deepEqual(member.find((s) => s.id === 'providers')!.items.map((i) => i.id), [`provider-${ID}`, 'provider-8f1d6c2e-9a4b-4c3d-8e2f-1a2b3c4d5e6f'])
     let failed = settingsSections({ org: { app: { ok: false, error: 'timeout' } }, rules: null, providers: null, admin: true })
     assert.deepEqual(failed.map((s) => s.id), ['cap', 'defaults', 'bots', 'app'])
-    assert.ok(!failed.find((s) => s.id === 'app')!.items.some((i) => i.id === 'app-permissions'))
+    assert.deepEqual(failed.find((s) => s.id === 'app')!.items, [])
   })
 
   it('links only to ids that the page renders: "New rule", each provider, "Add a provider"', async () => {
