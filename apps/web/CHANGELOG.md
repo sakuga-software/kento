@@ -20,6 +20,14 @@ Each entry says, when it applies:
 - **GitHub App**: a new permission or event, which the owners of each installation must accept.
 - **Order**: whether the service or the runners go first. By default, the service goes first.
 
+## 0.2.3
+
+### Patch Changes
+
+- [#106](https://github.com/sakuga-software/kento/pull/106) [`ce118fe`](https://github.com/sakuga-software/kento/commit/ce118fe690c78feb3dce3814c76b110e00e09087) - Settings: one save bar for the cost cap, the default values and the trusted bots. It lists the unsaved changes, saves them in one version, and keeps a level that you did not change on the value of Kentō. The provider, the model and the fallback of each level are in one table. The health of the GitHub App has its own screen, /settings/app, with its state on a card of the settings.
+
+- [#105](https://github.com/sakuga-software/kento/pull/105) [`95f056f`](https://github.com/sakuga-software/kento/commit/95f056f50f2e052e0edcde00adb9134d36bbe7ed) - The dashboard gets a period (today, 7 days or 30 days) for its numbers of reviews and failures, the failures are counted out of the jobs, runners and keys of the period, and "All reviews" lists every review by pages. The screen of a pull request shows a seal for each pass of the last review, and the hover of a case of the sheet gives the commit of its review.
+
 ## 0.2.2
 
 ### Patch Changes
