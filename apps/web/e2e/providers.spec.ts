@@ -173,7 +173,7 @@ test('a provider form with an error opens on its first field in error, in view a
   // The limits of the org: the same rule.
   await page.goto('/settings')
   await page.locator('#cap-alert').fill('0')
-  await page.getByRole('button', { name: 'Save the cap' }).click()
+  await page.getByRole('form', { name: 'Save the settings' }).getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.locator('#cap-alert')).toBeFocused()
   await expect(page.locator('#cap-alert')).toBeInViewport()
   // The two 422 answers are the only errors of the console.

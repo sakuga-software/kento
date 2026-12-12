@@ -266,17 +266,8 @@ export function settingsSections(input: {
         items: [{ id: 'org-level', label: 'Level of a push' }, ...LEVELS.map((level) => ({ id: `org-${level}`, label: level, mono: true }))],
       },
       { id: 'bots', label: 'Trusted bots', items: [] },
-      {
-        id: 'app',
-        label: 'GitHub App',
-        items: [
-          { id: 'app-installation', label: 'Installation' },
-          { id: 'app-webhook', label: 'Webhook' },
-          { id: 'app-deliveries', label: 'Deliveries' },
-          // The permissions and the events show only when GitHub answered.
-          ...(org.app?.ok ? [{ id: 'app-permissions', label: 'Permissions and events' }] : []),
-        ],
-      },
+      // KNT-97: the parts of the App have their own screen; the settings keep its state and a link.
+      { id: 'app', label: 'GitHub App health', items: [] },
     )
   }
   if (rules) {

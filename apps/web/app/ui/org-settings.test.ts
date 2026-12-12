@@ -124,18 +124,26 @@ function autofocused(html: string): string[] {
 }
 
 describe('the settings of the org (REV-13)', () => {
-  it('shows an admin the cost, the forms, the trusted bots and the state of the App', async () => {
+  it('shows an admin the cost, the forms, the trusted bots and the state of the App, whose details have their own screen (KNT-97)', async () => {
     let { request, signIn } = setup()
     let { cookie } = await signIn(OCTOCAT)
-    let html = await (await request('/settings', { cookie })).text()
-    assert.match(html, /Cost cap/)
-    assert.match(html, /\$1\.50/)
-    assert.match(html, /Service key/)
-    assert.match(html, /name="dailyCapUsd"/)
-    assert.match(html, /Default values/)
-    assert.match(html, /name="defaultLevel"/)
-    assert.match(html, /sakuga-agent\[bot\]/)
-    assert.match(html, /name="trustedBots"/)
+    let settings = await (await request('/settings', { cookie })).text()
+    assert.match(settings, /Cost cap/)
+    assert.match(settings, /\$1\.50/)
+    assert.match(settings, /Service key/)
+    assert.match(settings, /name="dailyCapUsd"/)
+    assert.match(settings, /Default values/)
+    assert.match(settings, /name="defaultLevel"/)
+    assert.match(settings, /sakuga-agent\[bot\]/)
+    assert.match(settings, /name="trustedBots"/)
+    // KNT-97: the settings keep the state of the App and a link to its screen.
+    assert.match(settings, /<section [^>]*id="app"[^>]*>.*GitHub App health.*Everything is in place.*href="\/settings\/app"/s)
+    assert.doesNotMatch(settings, /id="app-installation"|Redeliver from the page of the App/)
+    let response = await request('/settings/app', { cookie })
+    assert.equal(response.status, 200)
+    let html = await response.text()
+    assert.match(html, /<title>GitHub App health · Kentō<\/title>/)
+    assert.match(html, /href="\/settings#app">Back to the settings/)
     assert.match(html, /Everything is in place/)
     assert.match(html, /pull_request\.synchronize · 202 queued/)
     assert.match(html, /<strong>1<\/strong> of 9 deliveries/)
@@ -157,8 +165,8 @@ describe('the settings of the org (REV-13)', () => {
     assert.deepEqual(anchors, ['cap', 'defaults', 'bots', 'app'])
     for (let id of anchors) assert.match(html, new RegExp(`<section [^>]*id="${id}"`), `the section #${id} is on the page`)
     let parts = [...nav.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!).filter((id) => !anchors.includes(id))
-    assert.deepEqual(parts, ['org-level', 'org-lite', 'org-balanced', 'org-heavy', 'app-installation', 'app-webhook', 'app-deliveries', 'app-permissions'])
-    for (let id of parts) assert.match(html, new RegExp(`<(div|li|section|details) [^>]*id="${id}"`), `the part #${id} is on the page`)
+    assert.deepEqual(parts, ['org-level', 'org-lite', 'org-balanced', 'org-heavy'])
+    for (let id of parts) assert.match(html, new RegExp(`<(div|tr) [^>]*id="${id}"`), `the part #${id} is on the page`)
     // The button that folds the list under 900 px controls the list, folded until settings.js opens it.
     assert.match(nav, /<button [^>]*aria-expanded="false"[^>]*aria-controls="settings-nav-list"/)
     assert.match(nav, /<ul [^>]*id="settings-nav-list"/)
@@ -181,10 +189,11 @@ describe('the settings of the org (REV-13)', () => {
         assert.match(html, new RegExp(`href="#${id}"`))
         assert.match(html, new RegExp(`<section [^>]*id="${id}"`), `#${id} for ${profile.login}, App ${app === null ? 'unknown' : 'known'}`)
       }
-      // KNT-149: "Permissions and events" only when GitHub answered, as the part of the page.
+      // KNT-97: the parts of the App are on its own screen. "Permissions and events" only when GitHub answered.
+      assert.doesNotMatch(html, /href="#app-|id="app-permissions"/)
       let known = app !== null
-      assert.equal(/href="#app-permissions"/.test(html), known, `${profile.login}, App ${known ? 'known' : 'unknown'}`)
-      assert.equal(/id="app-permissions"/.test(html), known)
+      let screen = await (await request('/settings/app', { cookie })).text()
+      assert.equal(/id="app-permissions"/.test(screen), known, `${profile.login}, App ${known ? 'known' : 'unknown'}`)
     }
   })
 
@@ -273,7 +282,7 @@ describe('the settings of the org (REV-13)', () => {
     let response = await request('/settings/org', { cookie, form: { _csrf: csrf, version: '0', field: 'caps', dailyCapUsd: 'beaucoup', monthlyCapUsd: '-1', alertPct: '0' } })
     assert.equal(response.status, 422)
     let html = await response.text()
-    assert.match(html, /name="dailyCapUsd" value="beaucoup"/)
+    assert.match(html, /name="dailyCapUsd"[^>]* value="beaucoup"/)
     assert.match(html, /An amount in dollars/)
     assert.match(html, /A whole percentage, from 1 to 100/)
     assert.match(html, /aria-invalid="true"/)
@@ -327,11 +336,11 @@ describe('the settings of the org (REV-13)', () => {
     let { request, signIn, rows } = setup()
     let { cookie, csrf } = await signIn(OCTOCAT)
     let html = await (await request('/settings', { cookie })).text()
-    assert.match(html, /name="rescore" value="on" checked/)
+    assert.match(html, /name="rescore" value="on"[^>]* checked/)
     assert.equal((await request('/settings/org', { cookie, form: { _csrf: csrf, version: '0', field: 'rescore', rescore: 'off' } })).status, 303)
     assert.deepEqual(rows[ORG.id]!.config, { rescore: false })
     html = await (await request('/settings', { cookie })).text()
-    assert.match(html, /name="rescore" value="off" checked/)
+    assert.match(html, /name="rescore" value="off"[^>]* checked/)
     assert.match(html, /Back to the Kentō value<span class="visually-hidden"> for the score after a reject/)
     let reset = await request('/settings/org/reset', { cookie, form: { _csrf: csrf, version: '1', field: 'rescore' } })
     assert.equal(reset.headers.get('Location'), '/settings?org=reset&v=2#defaults')
@@ -376,7 +385,8 @@ describe('the settings of the org (REV-13)', () => {
       },
     })
     let { cookie } = await signIn(CAMILLE)
-    let html = await (await request('/settings', { cookie })).text()
+    assert.match(await (await request('/settings', { cookie })).text(), /4 items to fix/)
+    let html = await (await request('/settings/app', { cookie })).text()
     assert.match(html, /4 items to fix/)
     assert.match(html, /Checks: write<span class="field-error">, granted: read/)
     assert.match(html, /issue_comment: not subscribed/)
@@ -387,11 +397,190 @@ describe('the settings of the org (REV-13)', () => {
   it('says when GitHub does not answer about the App', async () => {
     let { request, signIn } = setup({ ok: false, error: 'GET /app answered 401' })
     let { cookie } = await signIn(OCTOCAT)
-    let html = await (await request('/settings', { cookie })).text()
+    assert.match(await (await request('/settings', { cookie })).text(), /GitHub state unknown/)
+    let html = await (await request('/settings/app', { cookie })).text()
     assert.match(html, /GitHub refused the key of the App, code 401\. Check GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY on the service\./)
     assert.match(html, /<summary>Technical details<\/summary><code class="mono">GET \/app answered 401<\/code>/)
     assert.match(html, /GitHub state unknown/)
     assert.doesNotMatch(html, /Redeliver from the page/)
+  })
+})
+
+/** The text of an attribute or of a textarea, as the browser reads it. */
+function unescape(text: string): string {
+  return text.replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+}
+
+/**
+ * KNT-97. What the button of the save bar sends with the page as it is: the hidden fields of the form
+ * #org-settings, and every field that names it in its `form` attribute (a radio button when checked).
+ */
+function saveBarForm(html: string): Record<string, string> {
+  let attr = (tag: string, name: string) => {
+    let found = new RegExp(`\\s${name}="([^"]*)"`).exec(tag)
+    return found ? unescape(found[1]!) : null
+  }
+  let out: Record<string, string> = {}
+  let form = /<form [^>]*id="org-settings"[^>]*>([\s\S]*?)<\/form>/.exec(html)?.[1] ?? ''
+  for (let [tag] of form.matchAll(/<input [^>]*type="hidden"[^>]*>/g)) out[attr(tag, 'name')!] = attr(tag, 'value') ?? ''
+  for (let [tag] of html.matchAll(/<input [^>]*>/g)) {
+    if (attr(tag, 'form') !== 'org-settings') continue
+    if (attr(tag, 'type') === 'radio' && !/\schecked/.test(tag)) continue
+    out[attr(tag, 'name')!] = attr(tag, 'value') ?? ''
+  }
+  for (let [, tag, text] of html.matchAll(/<textarea ([^>]*)>([\s\S]*?)<\/textarea>/g)) {
+    if (attr(` ${tag}`, 'form') === 'org-settings') out[attr(` ${tag}`, 'name')!] = unescape(text!)
+  }
+  for (let [, tag, options] of html.matchAll(/<select ([^>]*)>([\s\S]*?)<\/select>/g)) {
+    if (attr(` ${tag}`, 'form') !== 'org-settings') continue
+    out[attr(` ${tag}`, 'name')!] = unescape(/<option value="([^"]*)" selected/.exec(options!)?.[1] ?? /<option value="([^"]*)"/.exec(options!)?.[1] ?? '')
+  }
+  return out
+}
+
+describe('one save bar for the settings of the org (KNT-97)', () => {
+  it('has one form, whose id every field names, and no button per section', async () => {
+    let { request, signIn } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let html = await (await request('/settings', { cookie })).text()
+    assert.equal((html.match(/<form [^>]*id="org-settings"/g) ?? []).length, 1)
+    assert.match(html, /<form [^>]*id="org-settings"[^>]*>.*<input type="hidden" name="field" value="all" \/>.*Cancel changes.*>Save<\/button>/s)
+    assert.doesNotMatch(html, /Save the cap|Save the level|Save the bots|Save the score after a reject|the model lite/)
+    let form = saveBarForm(html)
+    assert.deepEqual(Object.keys(form).sort(), [
+      '_csrf', 'alertPct', 'dailyCapUsd', 'defaultLevel', 'field',
+      'models.balanced.fallback', 'models.balanced.fallbackProvider', 'models.balanced.fallbackProviderModel', 'models.balanced.model', 'models.balanced.provider',
+      'models.heavy.fallback', 'models.heavy.fallbackProvider', 'models.heavy.fallbackProviderModel', 'models.heavy.model', 'models.heavy.provider',
+      'models.lite.fallback', 'models.lite.fallbackProvider', 'models.lite.fallbackProviderModel', 'models.lite.model', 'models.lite.provider',
+      'monthlyCapUsd', 'rescore', 'trustedBots', 'version',
+    ])
+    assert.equal(form.trustedBots, 'sakuga-agent[bot]')
+    // The levels in one table: Level / Provider / Model / Fallback.
+    let table = /<table class="levels-table">(.*?)<\/table>/s.exec(html)?.[1] ?? ''
+    assert.deepEqual([...table.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map((m) => m[1]), ['Level', 'Provider', 'Model', 'Fallback'])
+    assert.deepEqual([...table.matchAll(/<tr id="(org-[a-z]+)"/g)].map((m) => m[1]), ['org-lite', 'org-balanced', 'org-heavy'])
+    for (let level of ['lite', 'balanced', 'heavy']) assert.match(table, new RegExp(`<label [^>]*for="org-${level}-model"[^>]*>Model of ${level}</label>`))
+  })
+
+  it('saves only the forms that changed: the levels that kept the values of Kentō stay so', async () => {
+    let { request, signIn, rows, saves } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    let response = await request('/settings/org', { cookie, form: { ...form, dailyCapUsd: '10', 'models.balanced.fallback': 'anthropic/claude-haiku-5.5' } })
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('Location'), '/settings?org=saved&v=1#cap')
+    assert.equal(saves.length, 1, 'one save, one version')
+    assert.deepEqual(rows[ORG.id]!.caps, { dailyCapUsd: 10, monthlyCapUsd: null, alertPct: 80 })
+    assert.deepEqual(Object.keys(rows[ORG.id]!.config), ['models'])
+    assert.deepEqual(Object.keys(rows[ORG.id]!.config.models ?? {}), ['balanced'])
+    assert.equal(rows[ORG.id]!.config.models?.balanced?.fallback, 'anthropic/claude-haiku-5.5')
+    assert.deepEqual(rows[ORG.id]!.trustedBots, ['sakuga-agent[bot]'])
+    let html = await (await request('/settings?org=saved&v=1', { cookie })).text()
+    let lite = html.slice(html.indexOf('id="org-lite"'), html.indexOf('id="org-balanced"'))
+    let balanced = html.slice(html.indexOf('id="org-balanced"'), html.indexOf('id="org-heavy"'))
+    assert.match(lite, /value of Kentō/)
+    assert.match(balanced, /set for the org/)
+  })
+
+  it('writes no version when nothing changed, and says so', async () => {
+    let { request, signIn, saves } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    // A textarea sends its line ends as CRLF.
+    let response = await request('/settings/org', { cookie, form: { ...form, trustedBots: `${form.trustedBots}\r\n` } })
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('Location'), '/settings?org=unchanged&v=0')
+    assert.deepEqual(saves, [])
+    assert.match(await (await request('/settings?org=unchanged&v=0', { cookie })).text(), /<strong>Nothing to save<\/strong>: the values are the ones of settings v0\./)
+  })
+
+  it('saves the cap, the level, a level, the score and the bots in one version', async () => {
+    let { request, signIn, rows } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    let response = await request('/settings/org', {
+      cookie,
+      form: { ...form, monthlyCapUsd: '150', defaultLevel: 'balanced', 'models.heavy.model': 'anthropic/claude-sonnet-5.5', rescore: 'off', trustedBots: 'renovate' },
+    })
+    assert.equal(response.headers.get('Location'), '/settings?org=saved&v=1#cap')
+    let row = rows[ORG.id]!
+    assert.equal(row.version, 1)
+    assert.equal(row.caps.monthlyCapUsd, 150)
+    assert.deepEqual(row.trustedBots, ['renovate[bot]'])
+    assert.equal(row.config.level, 'balanced')
+    assert.equal(row.config.rescore, false)
+    assert.equal(row.config.models?.heavy?.model, 'anthropic/claude-sonnet-5.5')
+    assert.deepEqual(Object.keys(row.config.models ?? {}), ['heavy'])
+  })
+
+  it('shows the errors of every form with the values typed, focuses the first one, and writes nothing', async () => {
+    let { request, signIn, saves } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    let response = await request('/settings/org', { cookie, form: { ...form, alertPct: '0', 'models.heavy.model': '', trustedBots: 'github.com/renovate' } })
+    assert.equal(response.status, 422)
+    let html = await response.text()
+    assert.deepEqual(saves, [])
+    assert.match(html, /Nothing is saved\.<\/strong> 3 fields to fix/)
+    assert.match(html, /A whole percentage, from 1 to 100/)
+    assert.match(html, /is not the login of a bot/)
+    assert.match(html, /id="org-heavy-model"[^>]*aria-invalid="true"/)
+    assert.match(html, /name="alertPct"[^>]* value="0"/)
+    assert.match(html, /github\.com\/renovate<\/textarea>/)
+    assert.deepEqual(autofocused(html), ['cap-alert'], 'one field takes the focus: the first in error')
+    // The bar says that nothing is saved, even before a new change.
+    assert.match(html, /<form [^>]*id="org-settings"[^>]*data-pending=""/)
+    assert.match(html, /Nothing is saved yet/)
+  })
+
+  it('refuses a save bar sent from an older version', async () => {
+    let { request, signIn, rows, saves } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    rows[ORG.id]!.version = 2
+    rows[ORG.id]!.updatedBy = 'camille'
+    let response = await request('/settings/org', { cookie, form: { ...form, dailyCapUsd: '3' } })
+    assert.equal(response.status, 409)
+    assert.match(await response.text(), /The settings changed in the meantime<\/strong> \(v2, changed by camille/)
+    assert.deepEqual(saves, [])
+  })
+
+  it('refuses a save bar when another save lands between its read and its save, and writes nothing', async () => {
+    let { request, signIn, rows, saves, store } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    let form = saveBarForm(await (await request('/settings', { cookie })).text())
+    // The read sees version 0, as the page; another admin saves version 1 right after it.
+    let read = store.read
+    store.read = async (orgId) => {
+      let seen = await read(orgId)
+      Object.assign(rows[ORG.id]!, { version: 1, updatedBy: 'camille' })
+      return seen
+    }
+    let response = await request('/settings/org', { cookie, form: { ...form, dailyCapUsd: '3' } })
+    assert.equal(response.status, 409)
+    assert.match(await response.text(), /The settings changed in the meantime<\/strong> \(v1, changed by camille/)
+    assert.deepEqual(saves, [])
+    assert.equal(rows[ORG.id]!.caps.dailyCapUsd, null)
+  })
+
+  it('names the version of a save with no change, and nothing for a query without it', async () => {
+    let { request, signIn } = setup()
+    let { cookie } = await signIn(OCTOCAT)
+    assert.match(await (await request('/settings?org=unchanged&v=0', { cookie })).text(), /Nothing to save/)
+    for (let query of ['org=unchanged', 'org=unchanged&v=', 'org=unchanged&v=-1', 'org=unchanged&v=x', 'org=unchanged&v=1.5', 'org=saved&v=0']) {
+      let html = await (await request(`/settings?${query}`, { cookie })).text()
+      assert.doesNotMatch(html, /Nothing to save|Settings saved/, query)
+    }
+  })
+
+  it('shows the screen of the App to a member, and sends a guest to the sign-in', async () => {
+    let { request, signIn } = setup()
+    let { cookie } = await signIn(CAMILLE)
+    let response = await request('/settings/app', { cookie })
+    assert.equal(response.status, 200)
+    assert.match(await response.text(), /Redeliver from the page of the App/)
+    let guest = await request('/settings/app')
+    assert.equal(guest.status, 303)
   })
 })
 
@@ -417,7 +606,7 @@ describe('one rule for the provider of a level (REV-27)', () => {
     assert.match(lite, /Next job<\/span> <strong>Anthropic of Sakuga · key on the runner<\/strong> · <span class="mono">claude-haiku-4-5<\/span>/)
     assert.match(lite, /the (&quot;|")Default(&quot;|") provider of Providers and keys/)
     assert.match(lite, new RegExp(`<option value="${DEFAULT_ID}" selected>`), 'the form shows what runs')
-    assert.match(lite, /the level no longer follows the (&quot;|")Default(&quot;|") provider/)
+    assert.match(html, /A level that you change is set for the organization: it no longer follows the (&quot;|")Default(&quot;|") provider/)
     // Without a key in the service, the OpenRouter option says "key on the runner", as its help.
     assert.match(html, /OpenRouter · key on the runner/)
     assert.doesNotMatch(html, /key of the service/)

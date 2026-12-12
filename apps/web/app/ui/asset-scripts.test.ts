@@ -46,6 +46,10 @@ describe('the scripts of public/assets', () => {
       setTimeout: () => 0,
       clearInterval: () => {},
       getComputedStyle: () => element,
+      // KNT-97: settings.js reads the form of its save bar.
+      FormData: function () {
+        return element
+      },
     }
     let before = new Set(Object.keys(global))
     for (let name of SCRIPTS) runInNewContext(readFileSync(new URL(name, DIR), 'utf8'), global, { filename: name })

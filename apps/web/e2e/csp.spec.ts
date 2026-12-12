@@ -84,6 +84,7 @@ test.describe('the content security policy holds on every screen (KNT-171)', () 
       '/runners': '/runners',
       '/costs': '/costs',
       '/settings': '/settings',
+      '/settings/app': '/settings/app',
       '/settings/members': '/settings/members',
       '/settings/organization': '/settings/organization',
       '/users/:login': '/users/octocat',

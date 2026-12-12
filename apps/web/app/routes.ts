@@ -45,13 +45,15 @@ export const pageRoutes = route({
   /** REV-37: an admin revokes the runners silent for 24 hours, at once. */
   runnersRevokeSilent: post('/runners/revoke-silent'),
   settings: get('/settings'),
+  /** KNT-97: the health of the GitHub App of the org, on its own screen. A member reads it. */
+  settingsApp: get('/settings/app'),
   /** REV-11: the providers of the org and their encrypted keys. An admin only. */
   providerAdd: post('/settings/providers'),
   providerTest: post('/settings/providers/:id/test'),
   providerKey: post('/settings/providers/:id/key'),
   providerDefault: post('/settings/providers/:id/default'),
   providerRemove: post('/settings/providers/:id/remove'),
-  /** REV-13: the settings of the org. A member reads them; an admin changes them, one form at a time. */
+  /** REV-13: the settings of the org. A member reads them; an admin changes them, all at once from the save bar (KNT-97). */
   orgSettingsSave: post('/settings/org'),
   orgSettingsReset: post('/settings/org/reset'),
   /**

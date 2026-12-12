@@ -193,3 +193,71 @@
     update()
   }
 }
+
+// KNT-97. The save bar of the cost cap, the default values and the trusted bots: one form, whose id
+// the fields name in their `form` attribute. Without this script it stays under the trusted bots.
+// Here it goes to the bottom of the window from the first change, with the number and the list of
+// the changes. It reads the values that the page showed from the defaults of the fields.
+{
+  const bar = document.querySelector('form[data-save-bar]')
+  const summary = bar?.querySelector('[data-save-summary]')
+  const list = bar?.querySelector('[data-save-list]')
+  const SKIP = new Set(['_csrf', 'version', 'field'])
+  const clean = (value) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '')
+  // The value of each field as the page showed it, by name. A select reads its option selected at
+  // load; the select of @remix-run/ui keeps the native one, disabled, and posts from a hidden input.
+  const shown = () => {
+    const out = new Map()
+    for (const element of bar?.elements ?? []) {
+      const name = element.name
+      if (!name || SKIP.has(name) || element.matches('input[data-select], button')) continue
+      if (element.type === 'radio') {
+        if (!out.has(name)) out.set(name, '')
+        if (element.defaultChecked) out.set(name, element.value)
+      } else if (element.tagName === 'SELECT') {
+        const option = [...element.options].find((o) => o.defaultSelected) ?? element.options[0]
+        out.set(name, option?.value ?? '')
+      } else out.set(name, element.defaultValue)
+    }
+    return out
+  }
+  // The field that names the change: the native control, which carries the label and the options.
+  const fieldOf = (name) => [...bar.elements].find((element) => element.name === name && !element.matches('input[data-select]'))
+  const text = (name, value) => {
+    const field = fieldOf(name)
+    if (value === '') return field?.dataset.empty ?? 'none'
+    if (field?.tagName === 'SELECT') return [...field.options].find((o) => o.value === value)?.textContent.trim() ?? value
+    if (field?.type === 'radio') return [...bar.elements].find((e) => e.name === name && e.value === value)?.dataset.text ?? value
+    return value.replace(/\n/g, ', ')
+  }
+  if (bar && summary && list) {
+    const before = shown()
+    const pending = bar.hasAttribute('data-pending')
+    bar.classList.add('save-bar-live')
+    const update = () => {
+      // FormData sends what the button would send: the hidden input of a select of @remix-run/ui,
+      // not the native select that it disabled.
+      const now = new FormData(bar)
+      const changes = []
+      for (const [name, value] of before) {
+        const after = clean(now.get(name))
+        if (after !== clean(value)) changes.push({ name, from: clean(value), to: after })
+      }
+      bar.hidden = changes.length === 0 && !pending
+      list.hidden = changes.length === 0
+      list.replaceChildren(
+        ...changes.map(({ name, from, to }) => {
+          const item = document.createElement('li')
+          item.textContent = `${fieldOf(name)?.dataset.label ?? name}: ${text(name, from)} → ${text(name, to)}`
+          return item
+        }),
+      )
+      const count = changes.length === 1 ? '1 unsaved change' : `${changes.length} unsaved changes`
+      summary.textContent = changes.length === 0 ? (pending ? 'Nothing is saved yet' : '') : count
+    }
+    // The fields are not inside the form: their events reach the document, not the form.
+    document.addEventListener('input', update)
+    document.addEventListener('change', update)
+    update()
+  }
+}

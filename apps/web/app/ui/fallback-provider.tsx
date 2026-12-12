@@ -17,12 +17,18 @@ export interface FallbackProviderProps {
   errors: Record<string, string>
   /** The first field in error, which takes the focus. */
   first: string | null
+  /**
+   * KNT-97. The fields belong to the form of the save bar of Settings: its id, the prefix of their
+   * names (`models.lite.`) and the level, for the list of the changes.
+   */
+  saveBar?: { form: string; prefix: string; level: string }
 }
 
 /** The fields `fallbackProvider` (none, or a provider of the org) and `fallbackProviderModel`. */
 export function FallbackProviderFields(handle: Handle<FallbackProviderProps>) {
   return () => {
-    let { id, providers, values, errors, first } = handle.props
+    let { id, providers, values, errors, first, saveBar } = handle.props
+    let bar = (name: string, label: string) => (saveBar ? { form: saveBar.form, name: `${saveBar.prefix}${name}`, 'data-label': `${label} of ${saveBar.level}`, 'data-empty': 'none' } : { name })
     let providerId = `${id}-fallback-provider`
     let modelId = `${id}-fallback-provider-model`
     let selected = values.fallbackProvider ?? ''
@@ -34,7 +40,7 @@ export function FallbackProviderFields(handle: Handle<FallbackProviderProps>) {
           </label>
           <Select
             id={providerId}
-            name="fallbackProvider"
+            {...bar('fallbackProvider', 'Fallback provider')}
             {...focusIf(first, 'fallbackProvider')}
             aria-invalid={errors.fallbackProvider ? 'true' : undefined}
             aria-describedby={describedBy(providerId, errors.fallbackProvider, true)}
@@ -66,7 +72,7 @@ export function FallbackProviderFields(handle: Handle<FallbackProviderProps>) {
           <Input
             class="mono"
             id={modelId}
-            name="fallbackProviderModel"
+            {...bar('fallbackProviderModel', 'Model of the fallback provider')}
             value={values.fallbackProviderModel ?? ''}
             maxLength={200}
             autoComplete="off"
