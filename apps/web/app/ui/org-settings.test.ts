@@ -567,7 +567,7 @@ describe('one save bar for the settings of the org (KNT-97)', () => {
     let { request, signIn } = setup()
     let { cookie } = await signIn(OCTOCAT)
     assert.match(await (await request('/settings?org=unchanged&v=0', { cookie })).text(), /Nothing to save/)
-    for (let query of ['org=unchanged', 'org=unchanged&v=-1', 'org=unchanged&v=x', 'org=saved&v=0']) {
+    for (let query of ['org=unchanged', 'org=unchanged&v=', 'org=unchanged&v=-1', 'org=unchanged&v=x', 'org=unchanged&v=1.5', 'org=saved&v=0']) {
       let html = await (await request(`/settings?${query}`, { cookie })).text()
       assert.doesNotMatch(html, /Nothing to save|Settings saved/, query)
     }

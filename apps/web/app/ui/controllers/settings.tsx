@@ -233,7 +233,7 @@ export function settingsActions(kit: UiKit) {
       let done = query.get('org')
       let version = Number(query.get('v'))
       // A save or a reset makes version 1 at least; a save with no change names the version it kept, 0 included.
-      let known = Number.isSafeInteger(version) && (done === 'unchanged' ? query.has('v') && version >= 0 : version > 0)
+      let known = /^\d{1,9}$/.test(query.get('v') ?? '') && (done === 'unchanged' || version > 0)
       return renderSettings(kit, context, signed, page, {
         notice: notice !== null && notice in PROVIDER_NOTICES ? { kind: notice as ProviderNotice } : null,
         // KNT-204. The picker of "Add a provider": an id that it does not offer opens nothing.
