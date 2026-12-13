@@ -64,6 +64,8 @@ const NAMES_A_CHANGE = new RegExp(
       'and|or|also|just|please',
       'add|use|return|replace|remove|rename|move|guard|check|verify|wrap|call|set|make|change|drop|delete|handle|validate|throw|log|document|update|pass|extract|split|cap|clamp|escape|avoid|switch|store|cache|fix|test|keep|leave|reject|limit|sort|filter|catch|retry|await|lock|reset|clear|cancel|ensure',
     ),
+    // An alternative at the start of a clause offers a change, even without a verb: "or a neutral message".
+    '^(?:or|ou|alternatively|alternativement)(?![\\p{L}\\d])',
     word('mais|sauf|si|seulement|uniquement|plutôt|sinon|toutefois|cependant|doit|doivent|devrait|faut|faudrait|mieux|manque'),
     verb('et|ou|puis', 'ajouter|utiliser|retourner|renvoyer|remplacer|supprimer|retirer|renommer|déplacer|vérifier|appeler|gérer|valider|tester|corriger|échapper|garder|laisser'),
   ].join('|'),

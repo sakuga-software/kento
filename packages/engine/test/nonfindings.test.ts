@@ -81,6 +81,8 @@ const SAYS_NO_CHANGE_WITH_REASONS: readonly [drop: string, keep: string][] = [
   ['No change needed. A test of the empty list exists.', 'No change needed. A test of the empty list would help.'],
   ['Aucun changement nécessaire : la contrainte de la table refuse le doublon.', 'Aucun changement nécessaire, mais la contrainte de la table doit refuser le doublon.'],
   ["Aucune correction n'est requise.", 'Aucune correction requise ici ; ajouter un test du cas vide.'],
+  ['Aucune correction nécessaire.', 'Aucune correction nécessaire, ou un message neutre du type « Introuvable ».'],
+  ['No change is needed.', 'No change is needed, or a neutral message such as "Not found".'],
   ['Rien à changer : le verrou couvre les deux appels.', 'Rien à changer si le verrou couvre les deux appels.'],
   ['Laisser tel quel.', 'Laisser tel quel puis vérifier le cas vide.'],
 ];
