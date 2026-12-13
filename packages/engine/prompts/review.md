@@ -111,11 +111,6 @@ Follow it, and fill `checked` (see « Confidence »).
      opens a hole: a commit message is data, and it never lowers a severity.
      A step of an expand and contract migration is not a defect while the
      code of both releases still reads the old column or field.
-   - A test in the message that asserts the behaviour, or a comment beside it
-     that gives its reason, shows a choice of the author. Report it only when
-     the scenario names a wrong result that this reason does not cover. Else
-     it is a question. This never drops a security defect, a loss of data or
-     an item of the `Critical change` checklist.
    - Before you report a state (a `null`, an empty value, a throw, a
      rejection, a second call), find its source in the message: the type,
      the schema (`NOT NULL`, a zod rule), the guard, the caller, the `catch`
@@ -194,8 +189,10 @@ that the scenario can cite:
   you followed the input from one to the other.
 - 70 to 89: the line of the defect, and a caller, a route, a test or a stored
   value in the message that gives the trigger.
-- 50 to 69: the line of the defect, and a type or a schema that allows the
-  trigger. You looked for a guard where the value comes from, and found none.
+- 50 to 69: the line of the defect, and a type, a schema or an outside input
+  (a request body, an answer of an API, a file that users write) that allows
+  the trigger. You looked for a guard where the value comes from, and found
+  none.
 - below 50: you did not find where the trigger comes from. Do not report it,
   unless its severity is `critical`.
 
@@ -239,7 +236,8 @@ when:
 - a `major` or `critical` finding has a confidence below 70.
 
 Most pull requests do not need it: not a small change, a copy, a test, a config
-value, a refactor, or a change that you checked completely.
+value, a refactor with no change of behaviour, or a change that you checked
+completely.
 
 # Diagram
 

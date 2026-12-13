@@ -40,13 +40,11 @@ test('review.md limits a suggestion to 10 lines and gives no diagram under 50 ch
   assert.match(text, /When the diff adds and removes fewer than 50 lines in all, give `""`\./);
 });
 
-// Precision. Of 537 findings that people dismissed in 8 weeks, about a quarter had a premise that a
-// guard, a schema or a caller refutes, a quarter described a choice that a test or a comment
-// explains, and one in seven said in its own scenario that the result was harmless.
+// Precision. Of 537 findings that people dismissed in 8 weeks, the reason of about one in five
+// cites a guard, a schema or a caller that refutes the premise, and the reason of one in seven says
+// that the finding itself names no wrong result.
 test('review.md asks for the evidence of a finding before it reports it', () => {
   const text = prompt('review.md');
-  assert.match(text, /A test in the message that asserts the behaviour, or a comment beside it that gives its reason, shows a choice of the author\./);
-  assert.match(text, /This never drops a security defect, a loss of data or an item of the `Critical change` checklist\./);
   assert.match(text, /find its source in the message: the type, the schema \(`NOT NULL`, a zod rule\), the guard, the caller, the `catch` of the callee\. If one excludes the state, drop the candidate\./);
   assert.match(text, /A claim about a library, a framework or a tool \(an option, a version, a file that it ships\) needs its code or its docs in the message\./);
   assert.match(text, /or when its scenario ends on no wrong result \("harmless", "no effect", "acceptable"\)\. Drop it\./);
@@ -58,7 +56,7 @@ test('review.md ties each band of confidence to the lines that a scenario can ci
   assert.ok(scale, 'review.md has a "# Confidence" section');
   assert.match(scale, /- 90 to 100: the line of the defect and the line that gives its trigger, and you followed the input from one to the other\./);
   assert.match(scale, /- 70 to 89: the line of the defect, and a caller, a route, a test or a stored value in the message that gives the trigger\./);
-  assert.match(scale, /- 50 to 69: the line of the defect, and a type or a schema that allows the trigger\. You looked for a guard where the value comes from, and found none\./);
+  assert.match(scale, /- 50 to 69: the line of the defect, and a type, a schema or an outside input \(a request body, an answer of an API, a file that users write\) that allows the trigger\. You looked for a guard where the value comes from, and found none\./);
   assert.match(scale, /- below 50: you did not find where the trigger comes from\. Do not report it, unless its severity is `critical`\./);
   assert.doesNotMatch(scale, /could not see happen/);
 });
