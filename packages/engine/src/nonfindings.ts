@@ -31,16 +31,16 @@ export const ASKS: readonly RegExp[] = [
 
 /**
  * One clause that says that no change is needed, in English or in French. A clause is a part of the
- * fix between two marks of punctuation (clausesOf).
+ * fix between two marks of punctuation (clausesOf). A clause with a scope, like "here" or "for now",
+ * can put the change in another place or at another time: it is no match. A verdict like "the code
+ * is correct" is no match either: the next clause can state a defect in words that no list knows.
  */
 export const NO_CHANGE_CLAUSE: readonly RegExp[] = [
   /^(none|n\/a|nothing|no fix|no changes?)$/i,
-  /^(none|nothing|no fix|no action|no (code )?changes?)( is| are)? (needed|required|necessary)( here| now| today| in practice| for now| for safety| for correctness)?$/i,
-  /^nothing (needs|has) to change( here)?$/i,
+  /^(none|nothing|no fix|no action|no (code )?changes?)( is| are)? (needed|required|necessary)( in practice)?$/i,
+  /^nothing (needs|has) to change$/i,
   /^(leave|keep) (it|this|that|the code|the current (code|behaviou?r)|the (\w+ ){0,2}(check|guard|code|order|value|test|call|default|name)|X)? ?as (it )?is$/i,
   /^accept (the|this) (current )?(behaviou?r|risk|trade-?off|limitation)$/i,
-  /^(the )?(current )?(behaviou?r|code|implementation) is (correct|intended|fine)$/i,
-  /^(this|it) (is|works) as intended$/i,
   /^(aucun|pas de) changement( de code)?( n.est)? (nécessaire|requis)$/i,
   /^aucune (correction|modification)( n.est)? (nécessaire|requise)$/i,
   /^rien à (changer|corriger)$/i,
@@ -58,7 +58,7 @@ const verb = (joins: string, verbs: string) => String.raw`(^|(?<![\p{L}\d_])(${j
 const NAMES_A_CHANGE = new RegExp(
   [
     word('but|instead|otherwise|only|unless|if|however|though|although|until|except|then'),
-    word('must|should|need|needs|needed|has to|have to|ought|could|would|might|consider|recommend|suggest|prefer|better|ideally|worth|todo|fixme'),
+    word('must|should|need|needs|needed|has to|have to|ought|can|could|may|would|might|optional|optionally|consider|recommend|suggest|prefer|better|ideally|worth|belongs?|elsewhere|later|follow-up|todo|fixme'),
     word('missing|lacks?|wrong|incorrect|broken|leaks?|unsafe|insecure|vulnerable|bug|crash(es)?|fails?|races?'),
     verb(
       'and|or|also|just|please',
