@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { score, verdict, type Answer, type Finding } from '../src/findings.ts';
-import { asksToConfirm, MAX_QUESTIONS, saysNoChange, splitNonFindings } from '../src/nonfindings.ts';
+import { asksToConfirm, MAX_QUESTIONS, noChangeWithReasons, saysNoChange, splitNonFindings } from '../src/nonfindings.ts';
 import { descriptionBlock } from '../src/render.ts';
 
 // KNT-153. A finding that names no defect: its fix says no change, or it asks the author to confirm.
@@ -55,8 +55,6 @@ test('a fix that asks for a change stays a fix', () => {
     'No changes required to the schema, but the migration must backfill the column',
     'No fix is needed for the reader, but the writer must flush before close',
     'The label is cosmetic, but the id leak is not: keep it as is only after hashing the id',
-    'No code change is necessary: the guard of the caller covers it.',
-    'Cosmetic, leave it as is.',
     'Return the error instead of `null`.',
     'Keep the old column for one release, then drop it.',
     '',
@@ -66,6 +64,52 @@ test('a fix that asks for a change stays a fix', () => {
   // A major or a critical finding is never dropped, whatever its fix says.
   assert.equal(saysNoChange(finding('No change needed.', { severity: 'major' })), false);
   assert.equal(saysNoChange(finding('None.', { severity: 'critical' })), false);
+});
+
+// Each pair: a fix that says no change and gives only its reasons, and a close fix that names a
+// change. The second of each pair stays.
+const SAYS_NO_CHANGE_WITH_REASONS: readonly [drop: string, keep: string][] = [
+  ['No code change is necessary: the guard of the caller covers it.', 'No code change is necessary: the guard of the caller must cover it.'],
+  ['Cosmetic, leave it as is.', 'Cosmetic, leave it as is and add a comment.'],
+  ['No change needed in practice; the cascade on the parent removes the row anyway.', 'No change needed in practice; the cascade is missing on the parent.'],
+  ['No change is needed for safety: the lock is held for the whole read.', 'No change is needed for safety, only for speed: cache the read.'],
+  ['The result is the same on both paths. No change is required.', 'The result is the same on both paths. No change is required if the list is sorted.'],
+  ['Keep the guard as is: a second call returns early.', 'Keep the guard as is, then move the write after it.'],
+  ['Keep `retryCount` as is.', 'Keep `retryCount` as is, but reset it on success.'],
+  ['This is the intended behaviour and a test covers it. Fix: No change needed.', 'This is the intended behaviour and a test covers it. Fix: No change needed, but add a test of the empty list.'],
+  ['The current behaviour is correct.', 'The current behaviour is correct for admins, but members get a 500.'],
+  ['It works as intended: the cache key holds the version.', 'It works as intended: the cache key holds the version. Use the same key in `read`.'],
+  ['No change is needed — the parser drops the empty field before the check.', 'No change is needed — the parser should drop the empty field before the check.'],
+  ['No change needed. A test of the empty list exists.', 'No change needed. A test of the empty list would help.'],
+  ['Aucun changement nécessaire : la contrainte de la table refuse le doublon.', 'Aucun changement nécessaire, mais la contrainte de la table doit refuser le doublon.'],
+  ["Aucune correction n'est requise.", 'Aucune correction requise ici ; ajouter un test du cas vide.'],
+  ['Rien à changer : le verrou couvre les deux appels.', 'Rien à changer si le verrou couvre les deux appels.'],
+  ['Laisser tel quel.', 'Laisser tel quel puis vérifier le cas vide.'],
+];
+
+test('a fix that says that no change is needed and gives its reasons', () => {
+  for (const [drop, keep] of SAYS_NO_CHANGE_WITH_REASONS) {
+    assert.equal(saysNoChange(finding(drop)), true, drop);
+    assert.equal(saysNoChange(finding(keep)), false, keep);
+  }
+  assert.equal(noChangeWithReasons('The guard of the caller covers it.'), false, 'a reason alone does not say no change');
+  for (const keep of [
+    'No change required. Document the limit in the README.',
+    'No change needed in `list`; `remove` lacks the check.',
+    'No change needed, though a test of the empty list helps.',
+    'No change is needed; we could cache the read.',
+    'No change needed. Please rename the helper.',
+    'Nothing needs to change here; the old path is wrong and also unused.',
+    'The current code is correct. A caller that passes null crashes.',
+  ]) {
+    assert.equal(saysNoChange(finding(keep)), false, keep);
+  }
+  // With a suggestion or a patch, a longer fix can refer to it: the finding stays.
+  const longer = 'No change needed in practice; the cascade on the parent removes the row anyway.';
+  assert.equal(saysNoChange(finding(longer, { suggestion: '  return rows;\n' })), false);
+  assert.equal(saysNoChange(finding(longer, { patch: '--- a/x\n+++ b/x' })), false);
+  assert.equal(saysNoChange(finding('No change needed.', { suggestion: '  return rows;\n' })), true, 'the whole-text match of KNT-153 is as before');
+  assert.equal(saysNoChange(finding(longer, { severity: 'major' })), false, 'a major finding stays');
 });
 
 test('a finding that asks the author to confirm', () => {
