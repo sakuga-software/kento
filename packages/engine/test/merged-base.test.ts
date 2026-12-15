@@ -22,6 +22,8 @@ let mainTip = '';
 let head = '';
 /** The pull request after it merged a side branch of its own author. */
 let sideHead = '';
+/** A branch cut from the tip of the stack base, whose first commit merges an older branch of the author. */
+let freshHead = '';
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 const LINES = Array.from({ length: 40 }, (_, i) => `export const line${i + 1} = ${i + 1};`);
 const write = (path: string, changes: Record<number, string>) =>
@@ -80,6 +82,12 @@ before(() => {
   git('commit', '-q', '-am', 'feat: more of the pull request');
   git('merge', '-q', '--no-edit', 'side');
   sideHead = git('rev-parse', 'HEAD');
+  git('checkout', '-q', '-b', 'older', 'main~1');
+  write(PATH, { [SIDE_LINE]: 'export const line12 = "older";' });
+  git('commit', '-q', '-am', 'feat: older work of the author');
+  git('checkout', '-q', '-b', 'fresh', stackBase);
+  git('merge', '-q', '--no-edit', 'older');
+  freshHead = git('rev-parse', 'HEAD');
 });
 
 after(() => rmSync(repo, { recursive: true, force: true }));
@@ -128,6 +136,7 @@ test('a finding on a line that a merge of main brought into a stacked pull reque
   assert.ok(toConsider(f!));
   assert.equal(f?.blocking, false);
   assert.notEqual(result.verdict, 'REQUEST_CHANGES');
+  assert.equal(result.score, 3, 'the score of the model stays: no blocking finding caps it at 2');
 });
 
 test('a finding on a line that the pull request wrote stays and blocks', async () => {
@@ -136,6 +145,7 @@ test('a finding on a line that the pull request wrote stays and blocks', async (
   assert.equal(result.findings[0]?.seen, undefined);
   assert.equal(result.findings[0]?.blocking, true);
   assert.equal(result.verdict, 'REQUEST_CHANGES');
+  assert.equal(result.score, 2);
 });
 
 test('a file that main added through the merge is not the code of the pull request', async () => {
@@ -168,6 +178,13 @@ test('a merge of a side branch of the author brings lines of the pull request: t
   assert.equal(result.findings[0]?.seen, undefined);
   assert.equal(result.findings[0]?.blocking, true);
   assert.deepEqual(linesBroughtByMerges(repo, stackBase, sideHead), new Map());
+});
+
+test('a branch cut from the base tip that merges an older branch: the merge brings the whole pull request, and its lines stay', async () => {
+  assert.deepEqual(linesBroughtByMerges(repo, stackBase, freshHead), new Map());
+  const result = await review([finding(SIDE_LINE, 'The order status is not checked')], { head: freshHead });
+  assert.equal(result.findings[0]?.seen, undefined);
+  assert.equal(result.findings[0]?.blocking, true);
 });
 
 test('a pull request on main: the merge base moves with the merge, and no line counts as brought', () => {

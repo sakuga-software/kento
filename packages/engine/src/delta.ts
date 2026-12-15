@@ -84,17 +84,20 @@ function addedLines(repo: string, from: string, to: string): Map<string, Set<num
 
 /**
  * The lines of the head that a merge brought from a branch outside the pull request: main merged
- * into a pull request of a stack, whose merge base stays on the branch below it. A merge counts
- * when one of its other parents does not hold `fork`, the merge base of the pull request. A merge
- * of a branch that grew from the pull request holds `fork`: its lines are the author's own.
+ * into a pull request of a stack, whose merge base stays on the branch below it. Only the merges on
+ * the first-parent line of the head count, and only when:
+ * - their first parent is a commit of the pull request, not `fork` or older. Otherwise the merge
+ *   brings the whole pull request: a branch cut from the base that merges older work.
+ * - one of their other parents does not hold `fork`, the merge base of the pull request. A merge of
+ *   a branch that grew from the pull request holds `fork`: its lines are the author's own.
  * A line that a later commit changed again is not brought. Null when git cannot read that history.
  */
 export function linesBroughtByMerges(repo: string, fork: string, head: string): Map<string, Set<number>> | null {
   try {
     const brought = new Map<string, Set<number>>();
-    for (const row of git(repo, 'rev-list', '--merges', '--parents', `${fork}..${head}`).split('\n').filter(Boolean)) {
-      const [merge, , ...others] = row.split(' ');
-      if (others.every((parent) => isAncestor(repo, fork, parent))) continue;
+    for (const row of git(repo, 'rev-list', '--first-parent', '--merges', '--parents', `${fork}..${head}`).split('\n').filter(Boolean)) {
+      const [merge, first, ...others] = row.split(' ');
+      if (isAncestor(repo, first!, fork) || others.every((parent) => isAncestor(repo, fork, parent))) continue;
       const since = addedLines(repo, merge!, head);
       for (const [path, lines] of addedLines(repo, `${merge}^1`, head)) {
         for (const n of lines) {

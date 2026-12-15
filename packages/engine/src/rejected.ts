@@ -31,7 +31,7 @@ export const REJECTED_CHANGE_LINES = 10;
 /**
  * A finding of another category, or on another file, is the rejected cause written again only when
  * its title and the title of the rejection share this many words, and this share of the words of the
- * longer title. People dismissed 33 such repeats in 8 weeks.
+ * longer title.
  */
 export const SAME_CAUSE_SHARED_WORDS = 3;
 export const SAME_CAUSE_SHARE = 0.6;
