@@ -28,6 +28,13 @@ export const REJECTED_AREA_SHARED_WORDS = 2;
  * The distance at which the service calls a finding fixed (FIXED_NEAR_LINES, KNT-160).
  */
 export const REJECTED_CHANGE_LINES = 10;
+/**
+ * A finding of another category, or on another file, is the rejected cause written again only when
+ * its title and the title of the rejection share this many words, and this share of the words of the
+ * longer title. People dismissed 33 such repeats in 8 weeks.
+ */
+export const SAME_CAUSE_SHARED_WORDS = 3;
+export const SAME_CAUSE_SHARE = 0.6;
 
 /**
  * What changed in the file of a rejection since its commit (KNT-197): the line of the rejection at the
@@ -149,8 +156,78 @@ function sharedWords(a: string, b: string): number {
   return [...wordsOf(a)].filter((w) => words.has(w)).length;
 }
 
+/** Words of 4 letters or more that say nothing of the cause of a defect. */
+const FILLER = new Set(['after', 'before', 'also', 'only', 'does', 'have', 'been', 'will', 'than', 'then', 'them', 'they', 'each', 'some', 'same', 'more', 'less', 'over', 'there', 'which', 'where', 'while', 'because', 'about', 'every', 'other', 'still']);
+
+/** Whether two titles share most of the words of their cause (SAME_CAUSE_SHARED_WORDS, SAME_CAUSE_SHARE). */
+export function mostWordsShared(a: string, b: string): boolean {
+  const x = [...wordsOf(a)].filter((w) => !FILLER.has(w));
+  const y = new Set([...wordsOf(b)].filter((w) => !FILLER.has(w)));
+  const shared = x.filter((w) => y.has(w)).length;
+  return shared >= SAME_CAUSE_SHARED_WORDS && shared >= SAME_CAUSE_SHARE * Math.max(x.length, y.size);
+}
+
+/** Words in backticks that name no symbol of the code. */
+const NOT_SYMBOLS = new Set(['null', 'true', 'false', 'undefined', 'await', 'async', 'return', 'this', 'void', 'string', 'number', 'boolean']);
+
+/**
+ * The symbols that a title names: an identifier in backticks, or an identifier in camelCase, in
+ * snake_case or with a dot (`order.total`), of 4 characters or more. The case stays.
+ */
+export function symbolsOf(title: string): Set<string> {
+  const symbols = new Set<string>();
+  const identifier = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/g;
+  for (const quoted of title.matchAll(/`([^`]+)`/g)) for (const m of quoted[1]!.matchAll(identifier)) symbols.add(m[0]);
+  for (const m of title.matchAll(identifier)) if (/[a-z][A-Z]|_|\./.test(m[0])) symbols.add(m[0]);
+  return new Set([...symbols].filter((s) => s.length >= 4 && !NOT_SYMBOLS.has(s)));
+}
+
 /** Why `dropRejected` removed a finding: its file did not change, or it changed away from the rejection. */
 export type RejectedDrop<F> = { finding: F; rejection: HeldRejection; why: 'unchanged' | 'elsewhere' };
+
+/**
+ * What changed in the file of a finding since the commit of a rejection on another file: nothing,
+ * lines farther than REJECTED_CHANGE_LINES from the finding, or lines near it. Null when the commit
+ * is not in the history of the head.
+ */
+export type FindingFileChange = 'unchanged' | 'elsewhere' | 'near' | null;
+
+export function findingFileChangedNear(repo: string, commit: string, head: string, finding: Finding): FindingFileChange {
+  const path = finding.path.replace(/^\/+/, '');
+  const changed = fileChangedSince(repo, commit, head, path);
+  if (changed === null) return null;
+  if (!changed) return 'unchanged';
+  const from = Math.min(finding.start_line || finding.line, finding.line) - REJECTED_CHANGE_LINES;
+  const to = finding.line + REJECTED_CHANGE_LINES;
+  for (const h of hunksOf(git(repo, 'diff', '-U0', `${commit}..${head}`, '--', path))) {
+    const last = h.newStart + Math.max(h.newCount, 1) - 1;
+    if (h.newStart <= to && last >= from) return 'near';
+  }
+  return 'elsewhere';
+}
+
+/** Whether two categories can hold the same cause: the same one, or two that are not `security`. */
+const sameCauseCategories = (a: string, b: string) => a === b || (a !== 'security' && b !== 'security');
+
+/** A finding more severe than the rejected one is another defect near it, not the same one reworded. */
+const moreSevere = (f: Finding, r: HeldRejection) => Boolean(r.severity) && SEVERITY_RANK[f.severity] > SEVERITY_RANK[r.severity!];
+
+/** The distance from the line of the rejection at the head to the line or the anchor of a finding. */
+function distanceTo<F extends Finding>(f: F, r: HeldRejection, anchorOf: (f: F) => number | null): number {
+  const line = r.area?.lineAtHead ?? r.line;
+  return Math.min(...[f.line, anchorOf(f)].map((l) => (l === null ? Infinity : Math.abs(l - line))));
+}
+
+/**
+ * Whether `f`, on another file than the rejection `r`, is its cause written again: both titles name
+ * the same symbol and share most words (`mostWordsShared`), under the guards of `sameAsRejected`.
+ */
+function sameCauseElsewhere(f: Finding, r: HeldRejection): boolean {
+  if (f.path.replace(/^\/+/, '') === r.path.replace(/^\/+/, '')) return false;
+  if (!sameCauseCategories(f.category, r.category) || moreSevere(f, r)) return false;
+  const symbols = symbolsOf(r.title);
+  return [...symbolsOf(f.title)].some((s) => symbols.has(s)) && mostWordsShared(f.title, r.title);
+}
 
 /**
  * Whether `f` is the defect of the rejection `r` written again: the file and the category of the
@@ -163,15 +240,17 @@ export type RejectedDrop<F> = { finding: F; rejection: HeldRejection; why: 'unch
  */
 function sameAsRejected<F extends Finding>(f: F, r: HeldRejection, anchorOf: (f: F) => number | null): boolean {
   const clean = (path: string) => path.replace(/^\/+/, '');
-  // A finding of another category is another defect, even under the same title.
-  if (clean(f.path) !== clean(r.path) || f.category !== r.category) return false;
+  if (clean(f.path) !== clean(r.path)) return false;
+  // A finding of another category is the rejected cause only with most words of its title, in its
+  // area, and never across `security`.
+  if (f.category !== r.category) {
+    return sameCauseCategories(f.category, r.category) && !moreSevere(f, r) && mostWordsShared(f.title, r.title) && distanceTo(f, r, anchorOf) <= REJECTED_AREA_LINES;
+  }
   if (findingKey({ ...f, title: r.title }) === findingKey(f)) return true;
-  // A finding more severe than the rejected one is another defect near it, not the same one reworded.
-  if (r.severity && SEVERITY_RANK[f.severity] > SEVERITY_RANK[r.severity]) return false;
+  if (moreSevere(f, r)) return false;
   const shared = sharedWords(f.title, r.title);
   if (!shared) return false;
-  const line = r.area?.lineAtHead ?? r.line;
-  const distance = Math.min(...[f.line, anchorOf(f)].map((l) => (l === null ? Infinity : Math.abs(l - line))));
+  const distance = distanceTo(f, r, anchorOf);
   return distance <= NEAR_THREAD_LINES || (shared >= REJECTED_AREA_SHARED_WORDS && distance <= REJECTED_AREA_LINES);
 }
 
@@ -181,11 +260,15 @@ function sameAsRejected<F extends Finding>(f: F, r: HeldRejection, anchorOf: (f:
  * REJECTED_CHANGE_LINES of the line of the rejection. A finding of a rejection whose file changed near
  * its line, or whose commit is unknown, stays: a new fact can bring the defect back. It then cites the
  * rejection in its scenario (`citeRejection`). Gives the findings removed, with the rejection and why.
+ *
+ * With `fileOfFinding`, a finding on another file can match a rejection too (`sameCauseElsewhere`).
+ * The same rule then reads the file of the finding: what changed in it since the rejection, near it.
  */
 export function dropRejected<F extends Finding>(
   answer: Answer & { findings: F[] },
   held: readonly HeldRejection[],
   anchorOf: (f: F) => number | null,
+  fileOfFinding?: (f: F, r: HeldRejection) => FindingFileChange,
 ): RejectedDrop<F>[] {
   if (!held.length) return [];
   const dropped: RejectedDrop<F>[] = [];
@@ -197,7 +280,15 @@ export function dropRejected<F extends Finding>(
       dropped.push({ finding: f, rejection: away, why: away.changed === false ? 'unchanged' : 'elsewhere' });
       continue;
     }
-    kept.push(matches.length ? citeRejection(f, matches[0]!) : f);
+    const elsewhere = fileOfFinding && !matches.length ? held.filter((r) => sameCauseElsewhere(f, r)).map((r) => ({ r, change: fileOfFinding(f, r) })) : [];
+    const awayElsewhere = elsewhere.find((m) => m.change === 'unchanged') ?? elsewhere.find((m) => m.change === 'elsewhere');
+    if (awayElsewhere) {
+      dropped.push({ finding: f, rejection: awayElsewhere.r, why: awayElsewhere.change === 'unchanged' ? 'unchanged' : 'elsewhere' });
+      continue;
+    }
+    if (matches.length) kept.push(citeRejection(f, matches[0]!));
+    else if (elsewhere.length) kept.push(citeRejection(f, elsewhere[0]!.r, elsewhere[0]!.change === 'near' ? 'Since then, this file changed near this line.' : undefined));
+    else kept.push(f);
   }
   answer.findings = kept;
   return dropped;
@@ -210,15 +301,16 @@ const CITED = 'Kentō set this defect aside before.';
  * KNT-197. A finding of a rejected defect that came back: its scenario says which finding a person
  * set aside, with the cause, and what changed since.
  */
-export function citeRejection<F extends Finding>(f: F, r: HeldRejection): F {
+export function citeRejection<F extends Finding>(f: F, r: HeldRejection, changeOfFile?: string): F {
   if (f.scenario.includes(CITED)) return f;
   const cause = r.reason ? `with the cause "${oneLine(r.reason, 300)}"` : 'with no cause';
   const since =
-    r.changed === null
+    changeOfFile ??
+    (r.changed === null
       ? 'The commit of that decision is gone from the history (a force-push): Kentō cannot tell what changed since.'
       : r.area?.changedNear
         ? `Since then, ${linesText(r.area.changedNear)} of this file changed near it (a line of the file at the rejection).`
-        : 'Since then, this file changed.';
+        : 'Since then, this file changed.');
   const note = `${CITED} A person marked "${oneLine(r.title, 300)}" ${r.status}, ${cause}. ${since}`;
   return { ...f, scenario: `${f.scenario.trim()}\n\n${note}` };
 }

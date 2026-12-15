@@ -13,7 +13,7 @@ import type { JobEarlier, Level, RejectedFinding } from '../../protocol/src/inde
 import { earlierFindingsSection, followedBy, isNewDefect, linkEarlier, MAX_EARLIER_SECTION_BYTES, type HeldEarlier } from './earlier.ts';
 import { publicLabels } from './labels.ts';
 import { inHistory } from './history.ts';
-import { changedZonesSection, isSeen, MAX_CHANGED_ZONES_SECTION_BYTES, seenCode, type SeenCode } from './seen.ts';
+import { changedZonesSection, isBroughtByMerge, isSeen, MAX_CHANGED_ZONES_SECTION_BYTES, seenCode, type SeenCode } from './seen.ts';
 import { levelConfig, type LevelConfig } from './levels.ts';
 import { askModel, reviewCallBytes, type MessagePart, type ModelClient } from './model.ts';
 import { linkFindings, NO_LINK, withLinkUsage, type LinkReport } from './link.ts';
@@ -21,9 +21,9 @@ import { applyCoverage } from './coverage.ts';
 import { buildPack, BYTES_PER_TOKEN, MAX_PACK_BYTES, type Coverage } from './pack.ts';
 import { longContextThreshold } from './prices.ts';
 import type { OpenThread } from './resolve.ts';
-import { dropRejected, rejectedSection, type HeldRejection } from './rejected.ts';
+import { dropRejected, findingFileChangedNear, rejectedSection, type HeldRejection } from './rejected.ts';
 import { applyRule, type PackedRule, type Rule } from './rules.ts';
-import { broughtByMerges, earlierSection, mergeDelta, planDelta, type Delta, type DeltaPlan } from './delta.ts';
+import { broughtByMerges, earlierSection, linesBroughtByMerges, mergeDelta, planDelta, type Delta, type DeltaPlan } from './delta.ts';
 import { diffHash, reuseKey } from './reuse.ts';
 import { RepoTools, type ToolUse } from './tools.ts';
 
@@ -248,6 +248,8 @@ export type PreparedReview = {
   delta: DeltaPlan | null;
   /** REV-100. What changed since the last reviewed commit, or null. */
   seen: SeenCode | null;
+  /** The lines that a merge brought from outside the pull request (`linesBroughtByMerges`), or null. */
+  brought: Map<string, Set<number>> | null;
   /** KNT-166. The changed files that the pack did not read, or read with less context. */
   coverage?: Coverage;
   /** KNT-154. Why the whole pull request is a critical change, or null. */
@@ -339,6 +341,7 @@ export function prepareReview(input: ReviewInput, config: LevelConfig, focuses: 
     reuseKey: key,
     delta,
     seen,
+    brought: linesBroughtByMerges(input.repoDir, base, input.head),
     coverage,
     critical,
     checkContext,
@@ -426,7 +429,7 @@ export function finishReview<F extends Finding>(
   usage: Usage,
   link: LinkReport = NO_LINK,
 ): ReviewResult & { findings: (ReviewedFinding & F)[] } {
-  const { base, pack, skipped, rules, lines, hunks, threads, rejected, earlier, diffHash, reuseKey, delta, seen, contextHash, coverage } = prepared;
+  const { base, pack, skipped, rules, lines, hunks, threads, rejected, earlier, diffHash, reuseKey, delta, seen, brought, contextHash, coverage } = prepared;
   const log = input.log ?? ((message: string) => process.stderr.write(`${message}\n`));
   const fileAt = headFiles(input.repoDir, input.head, log);
   // KNT-154. A critical change, what the answer named that the engine can verify, and whether the
@@ -462,7 +465,9 @@ export function finishReview<F extends Finding>(
   // never sets it.
   answer.findings = answer.findings.map((f) => {
     const { seen: _given, ...rest } = f;
-    return (seen && isSeen(f, seen) ? { ...rest, seen: true } : rest) as F;
+    const merged = brought !== null && isBroughtByMerge(f, brought, lines);
+    if (merged) log(`finding to consider, a merge brought its code from outside the pull request: ${f.path}: ${f.title}`);
+    return ((seen && isSeen(f, seen)) || merged ? { ...rest, seen: true } : rest) as F;
   });
   // A rewording of an earlier finding, or a new finding to consider (REV-100), is no new defect.
   const isVariant = (f: F) => !isNewDefect(f, earlier);
@@ -504,7 +509,7 @@ export function finishReview<F extends Finding>(
   for (const f of answeredAway) log(`finding dropped, a reply refuted it in its thread and its file did not change: ${f.path}: ${f.title}`);
   // REV-95. A finding of a rejected defect, on a file that did not change since the rejection, or
   // (KNT-197) that changed away from it. It goes before the score: a rejected defect does not lower it.
-  const rejectedDrops = dropRejected(answer, rejected, (f) => anchor(f, lines));
+  const rejectedDrops = dropRejected(answer, rejected, (f) => anchor(f, lines), (f, r) => findingFileChangedNear(input.repoDir, r.commit, input.head, f));
   const rejectedAway = rejectedDrops.map((d) => d.finding);
   for (const { finding: f, why } of rejectedDrops) {
     const reason = why === 'unchanged' ? 'its file did not change' : 'its file did not change near it';
