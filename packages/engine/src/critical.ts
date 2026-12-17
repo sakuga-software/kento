@@ -5,7 +5,7 @@
 // deeper one.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { git } from './git.ts';
+import { diffPath, git } from './git.ts';
 
 /** The areas that make a change critical. */
 export const CRITICAL_AREAS = ['auth', 'access', 'ci', 'supply', 'secrets', 'webhooks', 'payments', 'migrations', 'web'] as const;
@@ -265,13 +265,16 @@ export function changedFiles(repo: string, base: string, head: string): ChangedF
     } else if (header && row.startsWith('@@')) {
       header = false;
     } else if (header) {
-      if (row.startsWith('rename from ')) renamedFrom = row.slice('rename from '.length);
+      // KNT-215. diffPath reads the paths that git quotes, and the tab after a path with a space.
+      if (row.startsWith('rename from ')) renamedFrom = diffPath(row.slice('rename from '.length));
       // A rename with no change of content has no `---` and `+++` lines.
-      else if (row.startsWith('rename to ')) start(row.slice('rename to '.length));
-      else if (row.startsWith('--- ')) from = row.startsWith('--- a/') ? row.slice(6) : null;
+      else if (row.startsWith('rename to ')) {
+        const path = diffPath(row.slice('rename to '.length));
+        if (path) start(path);
+      } else if (row.startsWith('--- ')) from = diffPath(row.slice(4), 'a/');
       else if (row.startsWith('+++ ') && !current) {
         // A deleted file has no path at the head: its old path counts.
-        const path = row.startsWith('+++ b/') ? row.slice(6) : from;
+        const path = diffPath(row.slice(4), 'b/') ?? from;
         if (path) start(path);
       }
     } else if (current && row.startsWith('+')) (current as ChangedFile).added.push(row.slice(1));
@@ -372,11 +375,31 @@ export function fileRoute(path: string): string | null {
   return segments.length ? segments.join('/') : null;
 }
 
+// KNT-215. What may stand before and after a whole path in an entry: the start, a space, a quote or
+// an opening mark, and a prefix of a diff (`b/`, `./`, `/`); then the end, a space, a quote, a closing
+// mark, the punctuation of a sentence, or an anchor (`#L12`, `:12`, `:L12`).
+const PATH_BEFORE = /(?:^|[\s`'"([{<,;:])(?:[ab]\/|\.\/|\/+)?$/;
+const PATH_AFTER = /^(?:$|[\s`'")\]}>,;]|[.:]+(?:\s|$)|#L\d|:L?\d)/;
+
+/**
+ * KNT-215. Whether an entry names a file of `files` as a whole path. A path can hold the marks that
+ * end a token of a sentence: `app/(group)/actions.ts`, `app/[id]/page.tsx`, `app/my file.ts`.
+ */
+function namesFile(entry: string, files: ReadonlySet<string>): boolean {
+  for (const file of files) {
+    if (!file) continue;
+    for (let at = entry.indexOf(file); at !== -1; at = entry.indexOf(file, at + 1)) {
+      if (PATH_BEFORE.test(entry.slice(0, at)) && PATH_AFTER.test(entry.slice(at + file.length))) return true;
+    }
+  }
+  return false;
+}
+
 /** Whether one entry of `checked.paths` names a file of the diff, a route or a library that the context holds. */
 function verifiedPath(entry: unknown, context: CheckContext): boolean {
   if (typeof entry !== 'string') return false;
   const tokens = entry.split(/[\s,;()[\]{}<>`'"]+/).map(pathToken).filter(Boolean);
-  if (tokens.some((t) => context.files.has(t))) return true;
+  if (tokens.some((t) => context.files.has(t)) || namesFile(entry, context.files)) return true;
   const route = ROUTE.exec(entry)?.[2];
   if (route) {
     // A route up to its first parameter: `/api/members/:id` gives `/api/members`. It must be a whole

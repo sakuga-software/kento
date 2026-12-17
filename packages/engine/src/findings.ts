@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { CheckResult, Checked, Criticality } from './critical.ts';
 import type { Step } from './timing.ts';
 import { areasText } from './critical.ts';
-import { git } from './git.ts';
+import { diffPath, git } from './git.ts';
 import { CATEGORIES, SEVERITIES, type Category, type CostSource, type Level, type Severity } from '../../protocol/src/index.ts';
 
 // A finding blocks the merge at this severity and confidence.
@@ -291,7 +291,7 @@ function diffLines(repo: string, base: string, head: string, context: number): M
   let path: string | null = null;
   for (const row of git(repo, 'diff', `-U${context}`, `${base}...${head}`).split('\n')) {
     if (row.startsWith('+++ ')) {
-      path = row.startsWith('+++ b/') ? row.slice(6) : null;
+      path = diffPath(row.slice(4), 'b/');
       if (path && !lines.has(path)) lines.set(path, new Set());
     } else if (row.startsWith('@@') && path) {
       const match = /\+(\d+)(?:,(\d+))?/.exec(row)!;
