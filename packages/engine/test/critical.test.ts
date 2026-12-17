@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { changedFiles, criticality, criticalSection, diffCriticality, isRealRole, namesChecks, type ChangedFile, type CheckContext, type CheckResult } from '../src/critical.ts';
-import { deeperReview, score, verdict, type Answer, type CriticalReview } from '../src/findings.ts';
+import { deeperReview, hunkLines, score, verdict, type Answer, type CriticalReview } from '../src/findings.ts';
 import { levelConfig, reviewInPasses, reviewPullRequest } from '../src/index.ts';
 import { BASE_PASSES } from '../src/passes.ts';
 import { criticalReview, withCriticalText } from '../src/review.ts';
@@ -239,6 +239,37 @@ test('a review cannot lift the cap with a file out of the diff, a sentence, or a
   assert.equal(isRealRole('user who is not a member'), true, 'a role that holds "not" further on');
 });
 
+// KNT-215. A path can hold the characters that end a token in a sentence: the parentheses of a route
+// group, the brackets and the `$` of a parameter, a space.
+const odd: CheckContext = {
+  files: new Set(['app/(group)/feature/actions.ts', 'app/(group)/old/actions.ts', 'app/routes/[id]/page.tsx', 'app/routes/projects.$id.tsx', 'app/my folder/file name.ts', 'README.md']),
+  texts: [''],
+};
+
+test('a file of the diff with parentheses, brackets, a $ or a space in its path counts', () => {
+  const named = (path: string) => namesChecks({ paths: [path], roles: ['admin'] }, odd);
+  for (const path of [
+    'app/(group)/feature/actions.ts',
+    'app/(group)/old/actions.ts',
+    'app/(group)/feature/actions.ts#L12-L14',
+    'app/(group)/feature/actions.ts:12',
+    'b/app/(group)/feature/actions.ts',
+    'The guard of `app/(group)/feature/actions.ts`, line 4.',
+    'The guard (app/(group)/feature/actions.ts) refuses a member.',
+    'app/routes/[id]/page.tsx',
+    '[app/routes/[id]/page.tsx](https://example.com/x)',
+    'app/routes/projects.$id.tsx',
+    'app/my folder/file name.ts',
+    'app/my folder/file name.ts: the check of the role',
+  ]) {
+    assert.deepEqual({ path, ...named(path) }, { path, checked: true, paths: [path], others: [], roles: ['admin'], missing: [] });
+  }
+  // A whole path only: a path that holds a file of the diff, or a part of one, is no file of the diff.
+  for (const path of ['docs/README.md', 'README.md.bak', 'app/(group)/feature', 'other/app/(group)/feature/actions.ts', '(group)/feature/actions.ts', 'app/(group)/feature/actions.tsx', 'app/my folder/file']) {
+    assert.deepEqual({ path, missing: named(path).missing }, { path, missing: ['paths'] });
+  }
+});
+
 const critical = { areas: ['access' as const], files: [{ path: 'app/routes/members.ts', area: 'access' as const }] };
 const review = (paths: string[], roles: string[], level: 'lite' | 'balanced' = 'balanced'): CriticalReview => criticalReview(critical, context, { checked: { paths, roles } }, level);
 const answer = (extra: Partial<Answer> = {}): Answer => ({
@@ -324,6 +355,8 @@ let head = '';
 let copyHead = '';
 let pushed = '';
 let moveHead = '';
+let oddBase = '';
+let oddHead = '';
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -359,6 +392,29 @@ before(() => {
   write('db/report.sql', 'SELECT id FROM orders;\n');
   git('commit', '-q', '-am', 'refactor: move the check');
   moveHead = git('rev-parse', 'HEAD');
+  // KNT-215. A route group, a parameter, a space, a name out of ASCII: a deleted, a changed and a
+  // moved file.
+  git('checkout', '-q', '-b', 'odd-base', base);
+  write('app/(group)/feature/actions.ts', "export function save(member: { role: string }) {\n  if (member.role !== 'owner') throw new Error('no');\n}\n");
+  write('app/(group)/old/actions.ts', 'export const old = 1;\n');
+  write('app/routes/[id]/page.tsx', 'export const page = 1;\n');
+  write('app/routes/projects.$id.tsx', 'export const project = 1;\n');
+  write('app/my folder/file name.ts', 'export const name = 1;\n');
+  write('app/café.ts', 'export const cafe = 1;\n');
+  write('app/move me.ts', 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'odd paths');
+  oddBase = git('rev-parse', 'HEAD');
+  git('checkout', '-q', '-b', 'odd');
+  write('app/(group)/feature/actions.ts', "export function save(member: { role: string }) {\n  if (member.role !== 'admin') throw new Error('no');\n}\n");
+  git('rm', '-q', 'app/(group)/old/actions.ts');
+  write('app/routes/[id]/page.tsx', 'export const page = 2;\n');
+  write('app/routes/projects.$id.tsx', 'export const project = 2;\n');
+  write('app/my folder/file name.ts', 'export const name = 2;\n');
+  write('app/café.ts', 'export const cafe = 2;\n');
+  git('mv', 'app/move me.ts', 'app/moved é.ts');
+  git('commit', '-q', '-am', 'feat: admins only');
+  oddHead = git('rev-parse', 'HEAD');
 });
 
 after(() => rmSync(repo, { recursive: true, force: true }));
@@ -415,6 +471,29 @@ test('the diff of a move: the old path of a pure rename counts, and a removed SQ
   assert.deepEqual(diffCriticality(repo, base, moveHead)?.areas, ['auth']);
 });
 
+
+const ODD_PATHS = ['app/(group)/feature/actions.ts', 'app/(group)/old/actions.ts', 'app/routes/[id]/page.tsx', 'app/routes/projects.$id.tsx', 'app/my folder/file name.ts', 'app/café.ts', 'app/moved é.ts'];
+
+test('the diff of odd paths: a route group, a parameter, a space, a name out of ASCII, a deleted and a moved file', () => {
+  const changed = changedFiles(repo, oddBase, oddHead);
+  assert.deepEqual(changed.map((f) => f.path).sort(), [...ODD_PATHS].sort());
+  assert.equal(changed.find((f) => f.path === 'app/moved é.ts')?.from, 'app/move me.ts');
+  assert.deepEqual(changed.find((f) => f.path === 'app/(group)/old/actions.ts')?.removed, ['export const old = 1;']);
+  assert.deepEqual(changed.find((f) => f.path === 'app/café.ts'), { path: 'app/café.ts', added: ['export const cafe = 2;'], removed: ['export const cafe = 1;'] });
+  // The anchors of the findings read the same paths. A deleted file and a pure rename have no line at the head.
+  assert.deepEqual([...hunkLines(repo, oddBase, oddHead).keys()].sort(), ODD_PATHS.filter((p) => p !== 'app/(group)/old/actions.ts' && p !== 'app/moved é.ts').sort());
+});
+
+test('the review of a critical change with a route group and a deleted file: the files of the diff are checked, no cap', async () => {
+  const named = fakeModel(answer({ checked: { paths: [...ODD_PATHS, 'app/move me.ts'], roles: ['admin'] } }));
+  const result = await reviewPullRequest({ ...input(named.fetch), base: oddBase, head: oddHead });
+  assert.deepEqual(result.critical?.areas, ['access']);
+  assert.deepEqual(result.critical?.checks.others, []);
+  assert.equal(result.critical?.checked, true);
+  assert.equal(result.score, 5);
+  assert.doesNotMatch(result.answer.summary, /not in the diff|3 at most/);
+  assert.match(result.answer.summary, /Paths checked: `app\/\(group\)\/feature\/actions\.ts`, `app\/\(group\)\/old\/actions\.ts`, /);
+});
 
 test('an incremental review of a critical change keeps the cap, the checklist and the text', async () => {
   const model = fakeModel(answer({ checked: { paths: [], roles: [] } }));
