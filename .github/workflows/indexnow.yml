@@ -1,0 +1,69 @@
+name: IndexNow
+
+# After a change of the site reaches main, Dokploy deploys it. This workflow waits until each page
+# on kento-review.com is the page that main builds, then sends the URLs of the sitemap to IndexNow.
+# Bing, Yandex, Naver, Seznam and Yep then crawl them again. Google does not use IndexNow.
+#
+# The key is public by design: IndexNow reads it at https://kento-review.com/<key>.txt to check
+# that the sender controls the site.
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/site/**']
+  workflow_dispatch:
+
+concurrency:
+  group: indexnow
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  INDEXNOW_KEY: 2c70e1d0dffe644953e669f9edd4b6cf
+
+jobs:
+  submit:
+    name: Send the site URLs to IndexNow
+    if: github.repository == 'sakuga-software/kento'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Build the site
+        run: node apps/site/build.ts
+      # The sitemap is not compared: its lastmod dates change each day.
+      - name: Wait for the deploy
+        working-directory: apps/site/dist
+        run: |
+          for attempt in $(seq 1 40); do
+            stale=0
+            while IFS= read -r file; do
+              path=${file#./}
+              url="https://kento-review.com/${path%index.html}"
+              if ! curl -fsS "$url" | cmp -s - "$file"; then stale=$((stale + 1)); fi
+            done < <(find . -name '*.html' ! -name '404.html')
+            if [ "$stale" -eq 0 ]; then echo "The live site matches main."; exit 0; fi
+            echo "Attempt $attempt: $stale pages are not deployed yet."
+            sleep 30
+          done
+          echo "::error::After 20 minutes, the live site does not match main."
+          exit 1
+      - name: Send the URLs
+        working-directory: apps/site/dist
+        run: |
+          urls=$(grep -o '<loc>[^<]*' sitemap.xml | sed 's/<loc>//' | jq -R . | jq -sc .)
+          body=$(jq -nc --arg key "$INDEXNOW_KEY" --argjson urls "$urls" \
+            '{host: "kento-review.com", key: $key, keyLocation: "https://kento-review.com/\($key).txt", urlList: $urls}')
+          status=$(curl -sS -o response.txt -w '%{http_code}' -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' --data "$body")
+          echo "IndexNow answered $status for $(jq length <<< "$urls") URLs."
+          cat response.txt
+          case "$status" in 200|202) ;; *) exit 1 ;; esac
