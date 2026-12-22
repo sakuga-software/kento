@@ -1,0 +1,47 @@
+name: Auto-merge
+
+# Turns on auto-merge (squash) on each pull request that is ready for review. GitHub then merges it
+# after the required checks pass and the review rules of the main ruleset are met.
+#
+# The token comes from a GitHub App, not from GITHUB_TOKEN. A merge that GITHUB_TOKEN starts does not
+# start the workflows of the push to main (version pull request, release tag, CodeQL of main).
+#
+# Not on:
+# - a pull request from a fork;
+# - the pull request "chore: version packages": its merge makes a release;
+# - a pull request with the label `no-auto-merge`.
+#
+# Set the variable AUTO_MERGE_APP_ID and the secret AUTO_MERGE_APP_PRIVATE_KEY in the settings of
+# the repository. For the pull requests of Dependabot, also set the secret in the Dependabot
+# secrets. The App needs the permissions "Contents: write" and "Pull requests: write".
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  enable:
+    name: Turn on auto-merge
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != 'changeset-release/main' &&
+      !contains(github.event.pull_request.labels.*.name, 'no-auto-merge') &&
+      vars.AUTO_MERGE_APP_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: token
+        with:
+          app-id: ${{ vars.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Turn on auto-merge
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
