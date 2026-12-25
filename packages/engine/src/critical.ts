@@ -322,10 +322,14 @@ export type CheckResult = { checked: boolean; paths: string[]; others: string[];
 const PLACEHOLDER_ROLES = new Set(['', 'none', 'n/a', 'na', 'n.a', '-', '--', '—', '–', 'all', 'any', 'anyone', 'everyone', 'nobody', 'all roles', 'every role', 'any role', 'all users', 'nothing', 'unknown', 'tbd', '?', 'null', 'undefined', 'no role', 'no roles', 'not applicable']);
 
 // The roles that a review can name with no word of the change: the roles of most apps, the visitor
-// with no session, and the actors of CI. KNT-217: also the principals of a check with no user role
-// (a device, a subscription, a token, an API key, a tenant).
+// with no session, and the actors of CI.
 const ROLE_WORDS =
-  /\b(owners?|admins?|administrators?|members?|viewers?|guests?|anonymous|signed[- ]out|logged[- ]out|not (signed|logged) in|no account|bots?|apps?|forks?|maintainers?|collaborators?|devices?|subscriptions?|subscribers?|tokens?|api keys?|service accounts?|tenants?|licen[cs]es?)\b/;
+  /\b(owners?|admins?|administrators?|members?|viewers?|guests?|anonymous|signed[- ]out|logged[- ]out|not (signed|logged) in|no account|bots?|apps?|forks?|maintainers?|collaborators?)\b/;
+
+// KNT-217. Code that checks roles of users: then a review must name a role, and a reason why no
+// role applies does not lift the cap. A word in a comment ("the role of the database") is no check.
+const ROLES_IN_CODE =
+  /\b(isAdmin|isOwner|isMember|hasRoles?|hasPermissions?|requireRole|requireAdmin|requireOwner|requirePermission|checkPermission)\b|\b\w+\??\.(role|roles|permissions)\b|\brole\s*(===|!==|==|!=|in\b)|['"`](owner|admin|member|viewer|editor)['"`]|\brole\s*:\s*['"`]/;
 
 const normalRole = (role: string) => role.toLowerCase().replace(/[`'"*]/g, '').replace(/\s+/g, ' ').trim().replace(/^[.,;:]+|[.,;:]+$/g, '');
 
@@ -350,10 +354,11 @@ export function isRealRole(role: unknown, texts: readonly string[] = []): boolea
 
 /**
  * KNT-217. The reason why no role applies to the check, or null. A placeholder is no reason, and a
- * reason must be a sentence: 4 words at least.
+ * reason must be a sentence: 4 words at least. If the changed lines or the critical files use roles
+ * of users (`texts`), no reason counts.
  */
-export function noRoleReason(reason: unknown): string | null {
-  if (typeof reason !== 'string') return null;
+export function noRoleReason(reason: unknown, texts: readonly string[]): string | null {
+  if (typeof reason !== 'string' || texts.some((t) => ROLES_IN_CODE.test(t))) return null;
   const text = reason.replace(/\s+/g, ' ').trim();
   if (PLACEHOLDER_ROLES.has(normalRole(text))) return null;
   return text.split(' ').filter((w) => /\w/.test(w)).length >= 4 ? text.slice(0, 300) : null;
@@ -444,7 +449,7 @@ export function namesChecks(checked: Checked | undefined | null, context: CheckC
   const paths = entries.filter((p) => verifiedPath(p, context));
   const others = entries.filter((p) => !paths.includes(p));
   const roles = (checked?.roles ?? []).filter((r) => isRealRole(r, context.texts));
-  const noRole = roles.length ? null : noRoleReason(checked?.no_role);
+  const noRole = roles.length ? null : noRoleReason(checked?.no_role, context.texts);
   const missing = [...(paths.length ? [] : (['paths'] as const)), ...(roles.length || noRole ? [] : (['roles'] as const))];
   return { checked: missing.length === 0, paths, others, roles, noRole, missing };
 }

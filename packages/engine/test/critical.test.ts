@@ -310,9 +310,6 @@ test('a lite review of a critical change scores 3 at most and recommends a deepe
 });
 
 test('KNT-217. a check with no user role lifts the cap with its principal or a reason; a placeholder does not', () => {
-  for (const principal of ['device', 'the subscription of the device', 'API token', 'api key', 'tenant', 'service account']) {
-    assert.equal(isRealRole(principal), true, principal);
-  }
   const why = 'The gateway checks each device and its subscription, and the app has no user role.';
   const reasoned = criticalReview(critical, context, { checked: { paths: ['app/routes/members.ts'], roles: [], no_role: why } }, 'balanced');
   assert.equal(reasoned.capped, false);
@@ -322,6 +319,14 @@ test('KNT-217. a check with no user role lifts the cap with its principal or a r
     const capped = criticalReview(critical, context, { checked: { paths: ['app/routes/members.ts'], roles: [], no_role: placeholder } }, 'balanced');
     assert.equal(capped.capped, true, placeholder);
   }
+  // Code that checks roles of users: a reason does not lift the cap, and a word in a comment is no check.
+  const roleCode = { files: context.files, texts: ["if (member.role === 'admin') return;"] };
+  assert.equal(criticalReview(critical, roleCode, { checked: { paths: ['app/routes/members.ts'], roles: [], no_role: why } }, 'balanced').capped, true);
+  const comment = { files: context.files, texts: ['/** The role of the gateway can write this column only. */'] };
+  assert.equal(criticalReview(critical, comment, { checked: { paths: ['app/routes/members.ts'], roles: [], no_role: why } }, 'balanced').capped, false);
+  // A principal that the code names is a role: `device` in the changed lines.
+  const device = { files: context.files, texts: ['sessions.get(device.id)'] };
+  assert.equal(criticalReview(critical, device, { checked: { paths: ['app/routes/members.ts'], roles: ['device'], no_role: '' } }, 'balanced').capped, false);
   // A reason does not replace the path.
   assert.equal(criticalReview(critical, context, { checked: { paths: [], roles: [], no_role: why } }, 'balanced').capped, true);
   // A real role wins: the reason is not shown.

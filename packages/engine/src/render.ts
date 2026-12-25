@@ -460,8 +460,8 @@ export function withBlockScore(body: string, head: string, value: number): strin
   if (!block.includes(`/commit/${head})`)) return null;
   const changed = block.replace(/<h2>[^\n]*<\/h2>/, (title) =>
     title
-      // KNT-217. The note of the cap stays only while the new score is below the score before the cap.
-      .replace(/Confidence score: [1-5]\/5(?: \(([1-5])\/5 before the cap\))?/, (_, raw?: string) => `Confidence score: ${value}/5${beforeCap(raw && Number(raw) > value ? Number(raw) : null)}`)
+      // KNT-217. A new score comes from a rescore, not from the cap: it loses the note of the cap.
+      .replace(/Confidence score: ([1-5])\/5(?: \(([1-5])\/5 before the cap\))?/, (_, old: string, raw?: string) => `Confidence score: ${value}/5${beforeCap(raw && Number(old) === value ? Number(raw) : null)}`)
       .replace(/gauge-[1-5]([-.])/g, `gauge-${value}$1`)
       .replace(/alt="[1-5]\/5"/, `alt="${value}/5"`),
   );

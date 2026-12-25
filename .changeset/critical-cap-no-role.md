@@ -1,6 +1,5 @@
 ---
-"@kento-review/engine": minor
 "@kento-review/web": patch
 ---
 
-A review of a critical change can now lift the cap of 3 when the access check uses no role of a user. It names the principal that the check uses (a device, a subscription, a token, an API key), or it gives the reason why no role applies, and the summary shows that reason. A capped score now shows the score before the cap: "Confidence score: 3/5 (4/5 before the cap)" (KNT-217).
+Review: a critical change whose access check uses no role of a user (a device, a subscription, a token) is no longer always capped at 3. The review names the principal of the check as the code names it, or gives the reason why no role applies, and the summary shows that reason. A reason does not count when the code checks roles of users. A score that a cap lowers now shows the score before the cap: "Confidence score: 3/5 (4/5 before the cap)" (KNT-217).

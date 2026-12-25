@@ -549,7 +549,7 @@ export function finishReview<F extends Finding>(
     level: input.level,
     base,
     head: input.head,
-    answer: { ...answer, rawScore },
+    answer: { ...answer, rawScore, scoreCap: caps.length ? Math.min(...caps) : null },
     findings,
     score: score(answer, lines),
     verdict: verdict(answer, lines, input.level),

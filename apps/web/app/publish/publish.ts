@@ -143,6 +143,7 @@ export function answerOf(review: ReviewPayload): Answer {
     questions: review.questions ?? [],
     // KNT-217. A review of a runner before KNT-212 has no score before the caps.
     rawScore: review.rawScore ?? null,
+    scoreCap: review.scoreCap ?? null,
   }
 }
 

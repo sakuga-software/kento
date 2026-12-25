@@ -86,10 +86,11 @@ export type Answer = {
    */
   critical?: CriticalReview | null;
   /**
-   * KNT-217. The score before the caps (KNT-212 `rawScore`), to show beside a capped score. The engine
-   * sets it; the model never gives it.
+   * KNT-217. The score before the caps (KNT-212 `rawScore`) and the highest score that the caps allow
+   * (`scoreCap`), to show the score before the cap. The engine sets them; the model never gives them.
    */
   rawScore?: number | null;
+  scoreCap?: number | null;
   /**
    * KNT-153. What the review asks the author to confirm or to check: no defect, no thread, no block,
    * and no weight in the score. An answer of an earlier release has none.
@@ -396,14 +397,14 @@ export function score(answer: Answer, lines: Anchors): number {
 }
 
 /**
- * KNT-217. The score before the caps, when a cap of a critical change or of files not read lowers the
- * score that the reader sees; null otherwise. A blocking finding gives no such score: the head of the
- * review already says why the score is low.
+ * KNT-217. The score before the caps, when the cap of a critical change or of files not read gives the
+ * score that the reader sees; null otherwise. A score below the cap comes from something else (a
+ * blocking finding, a rescore), and gets no such note.
  */
 export function scoreBeforeCap(answer: Answer, lines: Anchors): number | null {
-  const raw = answer.rawScore;
-  if (typeof raw !== 'number' || answer.findings.some((f) => isBlocking(f, lines))) return null;
-  return scoreOf(raw) > score(answer, lines) ? scoreOf(raw) : null;
+  const { rawScore: raw, scoreCap: cap } = answer;
+  if (typeof raw !== 'number' || typeof cap !== 'number') return null;
+  return scoreOf(raw) > cap && score(answer, lines) === cap ? scoreOf(raw) : null;
 }
 
 /** The diagram, or null when the model gave none or a shape that GitHub could fail to render. */

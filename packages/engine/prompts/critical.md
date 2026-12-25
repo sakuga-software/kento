@@ -36,10 +36,10 @@ route (`POST /api/members/:id`), or an endpoint of a library
 (`lib better-auth: removeMember`). Give in `checked.roles` the roles and
 actors that you checked (for example "member", "admin of another
 organization", "pull request from a fork"). If the check uses no role of a
-user, give the principal that it uses: "device", "subscription", "API token",
-"tenant", or a name of the code. If no role and no principal applies, give an
-empty `checked.roles` and write in `checked.no_role` one sentence that says
-why. Otherwise give an empty `checked.no_role`. The engine caps the score of
+user, give the principal that it uses, as the code names it (for example
+`device`, `subscription` or `apiKey`). If no role and no principal applies,
+give an empty `checked.roles` and write in `checked.no_role` one sentence that
+says why. Otherwise give an empty `checked.no_role`. The engine caps the score of
 a critical change at 3 when `checked.paths` names no file of the diff, and no
 route or library that the change holds, or when `checked.roles` holds only
 placeholders such as "none", "n/a" or "all" and `checked.no_role` gives no
