@@ -298,8 +298,11 @@ export function criticalSection(critical: Criticality, prompts?: Partial<Record<
   return `\n\n# Critical change\n\nThe engine marks this pull request as critical. It changes these areas: ${critical.areas.join(', ')}.\n\n${rows}\n\n${checklist}\n`;
 }
 
-/** The paths and the roles that a review of a critical change says that it checked. */
-export type Checked = { paths: string[]; roles: string[] };
+/**
+ * The paths and the roles that a review of a critical change says that it checked. KNT-217:
+ * `no_role`, why no role applies to the check (an answer of an earlier release has none).
+ */
+export type Checked = { paths: string[]; roles: string[]; no_role?: string };
 
 /**
  * What a named path can be checked against: the files of the diff and the critical files (`files`),
@@ -313,15 +316,16 @@ export type CheckContext = { files: ReadonlySet<string>; texts: readonly string[
  * route or a library that the texts hold (`paths`), the others (`others`), the roles that are no
  * placeholder (`roles`), and what is missing for the cap to go.
  */
-export type CheckResult = { checked: boolean; paths: string[]; others: string[]; roles: string[]; missing: ('paths' | 'roles')[] };
+export type CheckResult = { checked: boolean; paths: string[]; others: string[]; roles: string[]; noRole: string | null; missing: ('paths' | 'roles')[] };
 
 // A role that names no role.
 const PLACEHOLDER_ROLES = new Set(['', 'none', 'n/a', 'na', 'n.a', '-', '--', '—', '–', 'all', 'any', 'anyone', 'everyone', 'nobody', 'all roles', 'every role', 'any role', 'all users', 'nothing', 'unknown', 'tbd', '?', 'null', 'undefined', 'no role', 'no roles', 'not applicable']);
 
 // The roles that a review can name with no word of the change: the roles of most apps, the visitor
-// with no session, and the actors of CI.
+// with no session, and the actors of CI. KNT-217: also the principals of a check with no user role
+// (a device, a subscription, a token, an API key, a tenant).
 const ROLE_WORDS =
-  /\b(owners?|admins?|administrators?|members?|viewers?|guests?|anonymous|signed[- ]out|logged[- ]out|not (signed|logged) in|no account|bots?|apps?|forks?|maintainers?|collaborators?)\b/;
+  /\b(owners?|admins?|administrators?|members?|viewers?|guests?|anonymous|signed[- ]out|logged[- ]out|not (signed|logged) in|no account|bots?|apps?|forks?|maintainers?|collaborators?|devices?|subscriptions?|subscribers?|tokens?|api keys?|service accounts?|tenants?|licen[cs]es?)\b/;
 
 const normalRole = (role: string) => role.toLowerCase().replace(/[`'"*]/g, '').replace(/\s+/g, ' ').trim().replace(/^[.,;:]+|[.,;:]+$/g, '');
 
@@ -342,6 +346,17 @@ export function isRealRole(role: unknown, texts: readonly string[] = []): boolea
   if (!/^[a-z][\w-]{2,40}$/.test(text)) return false;
   const name = new RegExp(`(^|[^\\w-])${escapeRegExp(text)}($|[^\\w-])`, 'i');
   return texts.some((t) => name.test(t));
+}
+
+/**
+ * KNT-217. The reason why no role applies to the check, or null. A placeholder is no reason, and a
+ * reason must be a sentence: 4 words at least.
+ */
+export function noRoleReason(reason: unknown): string | null {
+  if (typeof reason !== 'string') return null;
+  const text = reason.replace(/\s+/g, ' ').trim();
+  if (PLACEHOLDER_ROLES.has(normalRole(text))) return null;
+  return text.split(' ').filter((w) => /\w/.test(w)).length >= 4 ? text.slice(0, 300) : null;
 }
 
 // A token of a path, without its anchor and the prefixes of a diff: `b/a.ts`, `./a.ts`, `a.ts#L12-L14`,
@@ -421,15 +436,17 @@ function verifiedPath(entry: unknown, context: CheckContext): boolean {
 /**
  * Whether a review named what it checked: one path that is a file of the diff or a critical file
  * (with or without an anchor, alone or inside a sentence), a route or a library endpoint that the
- * change holds (`POST /api/members`, `lib better-auth: removeMember`), and one real role.
+ * change holds (`POST /api/members`, `lib better-auth: removeMember`), and one real role or a reason
+ * why no role applies (KNT-217).
  */
 export function namesChecks(checked: Checked | undefined | null, context: CheckContext): CheckResult {
   const entries = (checked?.paths ?? []).filter((p): p is string => typeof p === 'string' && Boolean(p.trim()));
   const paths = entries.filter((p) => verifiedPath(p, context));
   const others = entries.filter((p) => !paths.includes(p));
   const roles = (checked?.roles ?? []).filter((r) => isRealRole(r, context.texts));
-  const missing = [...(paths.length ? [] : (['paths'] as const)), ...(roles.length ? [] : (['roles'] as const))];
-  return { checked: missing.length === 0, paths, others, roles, missing };
+  const noRole = roles.length ? null : noRoleReason(checked?.no_role);
+  const missing = [...(paths.length ? [] : (['paths'] as const)), ...(roles.length || noRole ? [] : (['roles'] as const))];
+  return { checked: missing.length === 0, paths, others, roles, noRole, missing };
 }
 
 /** The text of the areas, as a reader sees them: "access control and CI". */

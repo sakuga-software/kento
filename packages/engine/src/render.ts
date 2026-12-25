@@ -8,6 +8,7 @@ import {
   findingKey,
   isBlocking,
   score,
+  scoreBeforeCap,
   shownPatch,
   toConsider,
   type Anchors,
@@ -86,9 +87,12 @@ export function withIcon(name: IconName, icons: Icons, text: string): string {
 /** The height of the gauge image: one line of the h2 of the block. */
 const GAUGE_HEIGHT = 26;
 
+/** KNT-217. The note of a capped score: the score before the cap. */
+const beforeCap = (raw: number | null) => (raw === null ? '' : ` (${raw}/5 before the cap)`);
+
 /** REV-106. The gauge of the score next to its text, which an agent reads. */
-function scoreTitle(value: number, icons: Icons): string {
-  const text = `Confidence score: ${value}/5`;
+function scoreTitle(value: number, raw: number | null, icons: Icons): string {
+  const text = `Confidence score: ${value}/5${beforeCap(raw)}`;
   return typeof icons === 'object' ? `${text} ${picture(icons.base, `gauge-${value}`, `${value}/5`, GAUGE_HEIGHT)}` : text;
 }
 
@@ -266,7 +270,7 @@ export function reviewBody(answer: Answer, lines: Anchors, level: Level, usage: 
   const deeper = deeperReview(answer, level);
   const risk = shownRisk(answer.risk, answer.findings.filter((f) => isBlocking(f, lines)).length);
   return (
-    `${MARKER_SUMMARY}\n**Confidence score: ${score(answer, lines)}/5** · ${head} · ${risk}\n\n` +
+    `${MARKER_SUMMARY}\n**Confidence score: ${score(answer, lines)}/5**${beforeCap(scoreBeforeCap(answer, lines))} · ${head} · ${risk}\n\n` +
     (deeper ? `${deeperReviewNote(deeper, poster)}\n\n` : '') +
     `<sub>${costLine(level, usage, poster?.by)} · The summary, the diagram and the list of findings are at the end of the PR description.</sub>`
   );
@@ -310,7 +314,7 @@ export function descriptionBlock(
 ): string {
   const icons = context.poster?.icons ?? 'emoji';
   const risk = shownRisk(answer.risk, answer.findings.filter((f) => isBlocking(f, lines)).length);
-  const out = [BLOCK_START, '', '---', '', `<h2>${context.poster?.by ?? ACTION.name} · ${scoreTitle(score(answer, lines), icons)}</h2>`, '', risk, ''];
+  const out = [BLOCK_START, '', '---', '', `<h2>${context.poster?.by ?? ACTION.name} · ${scoreTitle(score(answer, lines), scoreBeforeCap(answer, lines), icons)}</h2>`, '', risk, ''];
   const deeper = deeperReview(answer, context.level);
   if (deeper) out.push(deeperReviewNote(deeper, context.poster), '');
   const item = ({ finding: f, url }: Link, i: number) => {
@@ -456,7 +460,8 @@ export function withBlockScore(body: string, head: string, value: number): strin
   if (!block.includes(`/commit/${head})`)) return null;
   const changed = block.replace(/<h2>[^\n]*<\/h2>/, (title) =>
     title
-      .replace(/Confidence score: [1-5]\/5/, `Confidence score: ${value}/5`)
+      // KNT-217. The note of the cap stays only while the new score is below the score before the cap.
+      .replace(/Confidence score: [1-5]\/5(?: \(([1-5])\/5 before the cap\))?/, (_, raw?: string) => `Confidence score: ${value}/5${beforeCap(raw && Number(raw) > value ? Number(raw) : null)}`)
       .replace(/gauge-[1-5]([-.])/g, `gauge-${value}$1`)
       .replace(/alt="[1-5]\/5"/, `alt="${value}/5"`),
   );

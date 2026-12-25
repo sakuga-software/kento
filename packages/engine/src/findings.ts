@@ -86,6 +86,11 @@ export type Answer = {
    */
   critical?: CriticalReview | null;
   /**
+   * KNT-217. The score before the caps (KNT-212 `rawScore`), to show beside a capped score. The engine
+   * sets it; the model never gives it.
+   */
+  rawScore?: number | null;
+  /**
    * KNT-153. What the review asks the author to confirm or to check: no defect, no thread, no block,
    * and no weight in the score. An answer of an earlier release has none.
    */
@@ -249,8 +254,9 @@ export const ANSWER_SCHEMA = {
     // KNT-154. Empty lists when the pack holds no Critical change section.
     checked: {
       type: 'object',
-      properties: { paths: { type: 'array', items: { type: 'string' } }, roles: { type: 'array', items: { type: 'string' } } },
-      required: ['paths', 'roles'],
+      // KNT-217. `no_role`: why no role applies to the check, or an empty string.
+      properties: { paths: { type: 'array', items: { type: 'string' } }, roles: { type: 'array', items: { type: 'string' } }, no_role: { type: 'string' } },
+      required: ['paths', 'roles', 'no_role'],
       additionalProperties: false,
     },
   },
@@ -387,6 +393,17 @@ export function score(answer: Answer, lines: Anchors): number {
   let raw = scoreOf(answer.confidence_score);
   if (answer.critical?.capped) raw = Math.min(raw, CRITICAL_UNCHECKED_SCORE);
   return answer.findings.some((f) => isBlocking(f, lines)) ? Math.min(raw, 2) : raw;
+}
+
+/**
+ * KNT-217. The score before the caps, when a cap of a critical change or of files not read lowers the
+ * score that the reader sees; null otherwise. A blocking finding gives no such score: the head of the
+ * review already says why the score is low.
+ */
+export function scoreBeforeCap(answer: Answer, lines: Anchors): number | null {
+  const raw = answer.rawScore;
+  if (typeof raw !== 'number' || answer.findings.some((f) => isBlocking(f, lines))) return null;
+  return scoreOf(raw) > score(answer, lines) ? scoreOf(raw) : null;
 }
 
 /** The diagram, or null when the model gave none or a shape that GitHub could fail to render. */

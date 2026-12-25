@@ -274,3 +274,26 @@ test('KNT-212. a rescore changes the score of the block of its head: the text an
   assert.equal(withBlockScore(body, '2'.repeat(40), 4), null, 'the block of another head');
   assert.equal(withBlockScore('No block.', head, 4), null);
 });
+
+test('KNT-217. a capped score shows the score before the cap, in the body and in the block', () => {
+  const head = '1'.repeat(40);
+  const context = { count: 1, head, subject: 'feat(gateway): one listener', commitUrl: `https://github.com/o/n/commit/${head}`, level: 'balanced' as const, poster: kento };
+  const capped = { ...answer, confidence_score: 4, findings: [], rawScore: 4, critical: { capped: true } } as unknown as Answer;
+  assert.match(reviewBody(capped, anchors, 'balanced', usage, kento), /^\*\*Confidence score: 3\/5\*\* \(4\/5 before the cap\) · /m);
+  const block = withBlock('', descriptionBlock(capped, [], [], 0, usage, anchors, context));
+  assert.ok(block.includes(`<h2>Kentō · Confidence score: 3/5 (4/5 before the cap) ${picture('gauge-3', '3/5', 26)}</h2>`));
+  // No note when the cap does not lower the score, with no score before the caps, or with a blocking finding.
+  for (const shown of [
+    { ...capped, rawScore: 3 },
+    { ...capped, rawScore: null },
+    { ...capped, critical: null },
+    { ...capped, findings: [finding] },
+  ] as Answer[]) {
+    assert.doesNotMatch(reviewBody(shown, anchors, 'balanced', usage, kento), /before the cap/);
+  }
+  // A rescore keeps the note only while its score stays below the score before the cap.
+  assert.ok(withBlockScore(block, head, 2)!.includes('Confidence score: 2/5 (4/5 before the cap) '));
+  const raised = withBlockScore(block, head, 4)!;
+  assert.ok(raised.includes(`Confidence score: 4/5 ${picture('gauge-4', '4/5', 26)}`));
+  assert.doesNotMatch(raised, /before the cap/);
+});
