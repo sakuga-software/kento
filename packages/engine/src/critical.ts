@@ -328,8 +328,16 @@ const ROLE_WORDS =
 
 // KNT-217. Code that checks roles of users: then a review must name a role, and a reason why no
 // role applies does not lift the cap. A word in a comment ("the role of the database") is no check.
-const ROLES_IN_CODE =
-  /\b(isAdmin|isOwner|isMember|hasRoles?|hasPermissions?|requireRole|requireAdmin|requireOwner|requirePermission|checkPermission)\b|\b\w+\??\.(role|roles|permissions)\b|\brole\s*(===|!==|==|!=|in\b)|['"`](owner|admin|member|viewer|editor)['"`]|\brole\s*:\s*['"`]/;
+const ROLES_IN_CODE = new RegExp(
+  [
+    /\b(isAdmin|isOwner|isMember|isStaff|isModerator|hasRoles?|hasPermissions?|hasScope|requireRole|requireAdmin|requireOwner|requirePermission|checkPermission|assertCan|authorize\w*)\b/.source,
+    /\bcan(Edit|Delete|Manage|Update|Create|Write|Read|View|Access|Invite|Remove|Publish|Approve|Admin|Moderate)\w*\b/.source,
+    /\b\w+\??\.(role|roles|permissions|scopes|grants)\b/.source,
+    /\bmemberships?\??\.(type|kind|level|tier|status)\b/.source,
+    /\brole\s*(===|!==|==|!=|in\b)|\brole\s*:\s*['"`]/.source,
+    /['"`](owner|admin|member|viewer|editor|moderator)['"`]/.source,
+  ].join('|'),
+);
 
 const normalRole = (role: string) => role.toLowerCase().replace(/[`'"*]/g, '').replace(/\s+/g, ' ').trim().replace(/^[.,;:]+|[.,;:]+$/g, '');
 
@@ -353,15 +361,29 @@ export function isRealRole(role: unknown, texts: readonly string[] = []): boolea
 }
 
 /**
- * KNT-217. The reason why no role applies to the check, or null. A placeholder is no reason, and a
- * reason must be a sentence: 4 words at least. If the changed lines or the critical files use roles
- * of users (`texts`), no reason counts.
+ * KNT-217. The reason why no role applies to the check, or null. A reason must:
+ * - be a sentence of 4 words at least, and no placeholder;
+ * - name in backticks a name of the code that the texts hold, such as `device.id`: the principal
+ *   that the check uses.
+ * If the changed lines or the critical files check roles of users (`texts`), no reason counts.
  */
 export function noRoleReason(reason: unknown, texts: readonly string[]): string | null {
   if (typeof reason !== 'string' || texts.some((t) => ROLES_IN_CODE.test(t))) return null;
   const text = reason.replace(/\s+/g, ' ').trim();
-  if (PLACEHOLDER_ROLES.has(normalRole(text))) return null;
-  return text.split(' ').filter((w) => /\w/.test(w)).length >= 4 ? text.slice(0, 300) : null;
+  if (PLACEHOLDER_ROLES.has(normalRole(text)) || text.split(' ').filter((w) => /\w/.test(w)).length < 4) return null;
+  return namesCode(text, texts) ? text.slice(0, 300) : null;
+}
+
+// KNT-217. Whether a text names in backticks a name of the code that the texts hold as a whole word.
+// For `device.id` or `sessions.get()`, the first name counts.
+function namesCode(text: string, texts: readonly string[]): boolean {
+  for (const [, quoted] of text.matchAll(/`([^`]{3,80})`/g)) {
+    const name = /^[A-Za-z_$][\w$]{2,}/.exec(quoted!)?.[0];
+    if (!name) continue;
+    const whole = new RegExp(`(^|[^\\w$])${escapeRegExp(name)}($|[^\\w$])`);
+    if (texts.some((t) => whole.test(t))) return true;
+  }
+  return false;
 }
 
 // A token of a path, without its anchor and the prefixes of a diff: `b/a.ts`, `./a.ts`, `a.ts#L12-L14`,
