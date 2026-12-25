@@ -1,8 +1,10 @@
 // The findings of a review: the answer schema, the lines that a finding anchors on, the score and the verdict.
 import { createHash } from 'node:crypto';
-import type { CheckResult, Checked, Criticality } from './critical.ts';
+import type { CheckResult, Checked, CriticalArea, Criticality } from './critical.ts';
 import type { Step } from './timing.ts';
 import { areasText } from './critical.ts';
+
+export { isCriticalArea } from './critical.ts';
 import { diffPath, git } from './git.ts';
 import { CATEGORIES, SEVERITIES, type Category, type CostSource, type Level, type Severity } from '../../protocol/src/index.ts';
 
@@ -77,20 +79,19 @@ export type Answer = {
   checked?: Checked;
   /**
    * KNT-154. A review in passes: the `checked` of each pass. One pass must name a path and a role:
-   * a path of one pass and a role of another do not lift the cap.
+   * a path of one pass and a role of another do not count.
    */
   checkedByPass?: Checked[];
   /**
    * KNT-154. The change is critical (critical.ts), what the engine verified of `checked`, and whether
-   * the score is capped. The engine sets it; the model never gives it.
+   * Kentō holds the approval. The engine sets it; the model never gives it.
    */
   critical?: CriticalReview | null;
   /**
-   * KNT-217. The score before the caps (KNT-212 `rawScore`) and the highest score that the caps allow
-   * (`scoreCap`), to show the score before the cap. The engine sets them; the model never gives them.
+   * KNT-218. A critical change that the review did not verify: a person must review the pull request,
+   * and Kentō does not approve it. The engine sets it; the model never gives it.
    */
-  rawScore?: number | null;
-  scoreCap?: number | null;
+  humanReview?: HumanReview | null;
   /**
    * KNT-153. What the review asks the author to confirm or to check: no defect, no thread, no block,
    * and no weight in the score. An answer of an earlier release has none.
@@ -103,13 +104,16 @@ export type Question = { path: string; question: string };
 
 /**
  * KNT-154. A critical change and its review: `checked`, whether the review named a verified path and
- * a real role (`checks` says which); `lite`, a lite review; `capped`, the score is 3 at most, because
- * the review did not name its checks or because it is a lite review.
+ * a real role (`checks` says which); `lite`, a lite review; `capped`, Kentō does not approve the pull
+ * request, because the review did not name its checks or because it is a lite review (KNT-218).
  */
 export type CriticalReview = Criticality & { checked: boolean; checks: CheckResult; lite: boolean; capped: boolean };
 
-/** KNT-154. The highest score of a critical change whose review is capped (CriticalReview). */
-export const CRITICAL_UNCHECKED_SCORE = 3;
+/**
+ * KNT-218. Why a person must review a critical change: its areas, the files that put it there, and
+ * what the review did not name (`paths`, `roles`).
+ */
+export type HumanReview = { areas: CriticalArea[]; files: string[]; missing: ('paths' | 'roles')[] };
 
 /** REV-71. Whether a reply in a thread refutes its finding (answered.ts). */
 export const THREAD_VERDICTS = ['refuted', 'upheld'] as const;
@@ -387,24 +391,12 @@ export function scoreOf(said: number): number {
 
 /**
  * The score that the reader sees. A blocking finding caps it at 2: a review that asks for changes
- * and calls the pull request safe would contradict itself. KNT-154: a critical change caps it at 3
- * when the review did not name the paths and the roles that it checked, or is a lite review.
+ * and calls the pull request safe would contradict itself. KNT-218: a critical change does not cap
+ * it; it holds the approval (`verdict`).
  */
 export function score(answer: Answer, lines: Anchors): number {
-  let raw = scoreOf(answer.confidence_score);
-  if (answer.critical?.capped) raw = Math.min(raw, CRITICAL_UNCHECKED_SCORE);
+  const raw = scoreOf(answer.confidence_score);
   return answer.findings.some((f) => isBlocking(f, lines)) ? Math.min(raw, 2) : raw;
-}
-
-/**
- * KNT-217. The score before the caps, when the cap of a critical change or of files not read gives the
- * score that the reader sees; null otherwise. A score below the cap comes from something else (a
- * blocking finding, a rescore), and gets no such note.
- */
-export function scoreBeforeCap(answer: Answer, lines: Anchors): number | null {
-  const { rawScore: raw, scoreCap: cap } = answer;
-  if (typeof raw !== 'number' || typeof cap !== 'number') return null;
-  return scoreOf(raw) > cap && score(answer, lines) === cap ? scoreOf(raw) : null;
 }
 
 /** The diagram, or null when the model gave none or a shape that GitHub could fail to render. */
@@ -540,10 +532,11 @@ export function deeperReview(answer: Answer, level: Level): string | null {
 /**
  * REQUEST_CHANGES on a sure blocking finding, APPROVE on a score of 4 or 5, COMMENT otherwise. A
  * review that recommends a deeper review does not approve: it says that it could not check enough.
+ * KNT-218: a review of a critical change that it did not verify does not approve either.
  */
 export function verdict(answer: Answer, lines: Anchors, level: Level): 'REQUEST_CHANGES' | 'APPROVE' | 'COMMENT' {
   if (answer.findings.some((f) => isBlocking(f, lines))) return 'REQUEST_CHANGES';
-  if (deeperReview(answer, level)) return 'COMMENT';
+  if (deeperReview(answer, level) || answer.humanReview || answer.critical?.capped) return 'COMMENT';
   return score(answer, lines) >= APPROVE_SCORE ? 'APPROVE' : 'COMMENT';
 }
 

@@ -629,6 +629,8 @@ export function payload(
     // KNT-212. The service of this job accepted the claim of the feature `raw-score`, so it reads the keys.
     rawScore: result.rawScore,
     scoreCap: result.scoreCap,
+    // KNT-218. The service of this job accepted the claim of the feature `human-review`, so it reads the key.
+    ...(result.humanReview ? { humanReview: { areas: result.humanReview.areas, files: result.humanReview.files.slice(0, 200).map((f) => cut(f, 1000)), missing: result.humanReview.missing } } : {}),
   };
 }
 

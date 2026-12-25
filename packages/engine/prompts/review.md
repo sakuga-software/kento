@@ -204,9 +204,10 @@ When the message holds a `Critical change` section, a 4 or a 5 means that you
 checked the items of its checklist that apply. Give in `checked.paths` the
 files of the diff, the routes and the library endpoints that you checked, and
 in `checked.roles` the roles and actors, or in `checked.no_role` why no role
-applies. The engine caps the score at 3 when `checked` names no file of the
-diff or route of the change, or no real role and no reason, and always at the
-`lite` level. A change of who sees which data, or of when a session
+applies. When `checked` names no file of the diff or route of the change, or
+no real role and no reason, the engine asks a person to review the pull
+request and does not approve it. At the `lite` level, it always asks for a
+deeper review. A change of who sees which data, or of when a session
 starts or ends, is never "low risk" in `risk`. With no `Critical change`
 section, give `"checked": { "paths": [], "roles": [], "no_role": "" }`.
 

@@ -120,8 +120,12 @@ export const isProviderKind = (value: unknown): value is ProviderKind => isOneOf
  * - `raw-score`: a review can carry `rawScore` and `scoreCap` (KNT-212), which bound the score that a
  *   `rescore` job gives. A service of an earlier release refuses the claim of this feature, and so
  *   never receives the fields.
+ * - `human-review`: a review can carry `humanReview` (KNT-218), a critical change that the review did
+ *   not verify. Its score is the score of the model, and the service must not approve the pull
+ *   request. A service of an earlier release refuses the claim of this feature, so it never gets an
+ *   uncapped score of such a change.
  */
-export const FEATURES = ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score'] as const;
+export const FEATURES = ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score', 'human-review'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** Where the cost of a call comes from: the provider, the price table, a free local model, or nowhere (0). */
@@ -233,7 +237,7 @@ export type RescoreRejectedFinding = {
  * - `review.rawScore`: the score of the review before its caps, or null for a review of a runner of
  *   an earlier release. The new score is never higher.
  * - `review.scoreCap`: the highest score that the caps of the review allow apart from a blocking
- *   finding (a critical change, KNT-154; files of logic not read, KNT-166), or null for none.
+ *   finding (files of logic not read, KNT-166; a critical change before KNT-218), or null for none.
  */
 export type RescoreInput = {
   review: { score: number; rawScore: number | null; scoreCap: number | null; risk: string };
@@ -756,15 +760,21 @@ export type ReviewPayload = {
    */
   fellBack?: { from: string; resetAt: string | null };
   /**
-   * KNT-212, with the feature `raw-score`: the score after the floors and before the caps (a critical
-   * change, files of logic not read, a blocking finding). A `rescore` never gives more.
+   * KNT-212, with the feature `raw-score`: the score after the floors and before the caps (files of
+   * logic not read, a blocking finding). A `rescore` never gives more.
    */
   rawScore?: number;
   /**
-   * KNT-212, with the feature `raw-score`: the highest score that the caps of a critical change
-   * (KNT-154) and of files of logic not read (KNT-166) allow. Null: no such cap.
+   * KNT-212, with the feature `raw-score`: the highest score that the cap of files of logic not read
+   * (KNT-166) allows. Null: no such cap. A runner before KNT-218 also capped a critical change at 3.
    */
   scoreCap?: number | null;
+  /**
+   * KNT-218, with the feature `human-review`: a critical change that the review did not verify, its
+   * areas (CRITICAL_AREAS of packages/engine), the files that put it there, and what the review did
+   * not name. The service must not approve the pull request. Absent: no such change.
+   */
+  humanReview?: { areas: string[]; files: string[]; missing: ('paths' | 'roles')[] };
 };
 
 /**
@@ -862,6 +872,7 @@ const review = obj({
   fellBack: optional(obj({ from: str({ min: 1, max: 36, pattern: PROVIDER_ID }), resetAt: nullable(isoDate) })),
   rawScore: optional(score),
   scoreCap: optional(nullable(score)),
+  humanReview: optional(obj({ areas: arr(str({ min: 1, max: 40 }), { max: 20 }), files: arr(text(1000), { max: 200 }), missing: arr(oneOf(['paths', 'roles'] as const), { max: 2 }) })),
 });
 const resultRequest = tagged('outcome', {
   done: obj({ outcome: oneOf(['done'] as const), attempt, review }),

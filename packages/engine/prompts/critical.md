@@ -41,9 +41,9 @@ user, give the principal that it uses, as the code names it (for example
 give an empty `checked.roles` and write in `checked.no_role` one sentence that
 says why, and that names in backticks the code that the check uses (for
 example "The gateway checks `device.id`, and the app has no user role.").
-Otherwise give an empty `checked.no_role`. The engine caps the score of
-a critical change at 3 when `checked.paths` names no file of the diff, and no
-route or library that the change holds, or when `checked.roles` holds only
-placeholders such as "none", "n/a" or "all" and `checked.no_role` gives no
-reason. Name only what you checked: an empty list is a true answer, and a
-made-up one does not lift the cap.
+Otherwise give an empty `checked.no_role`. The engine asks a person to review
+a critical change, and does not approve it, when `checked.paths` names no file
+of the diff, and no route or library that the change holds, or when
+`checked.roles` holds only placeholders such as "none", "n/a" or "all" and
+`checked.no_role` gives no reason. Name only what you checked: an empty list
+is a true answer, and a made-up one does not stop the request.

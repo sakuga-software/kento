@@ -12,6 +12,7 @@ import {
   BLOCKING_SEVERITIES,
   findingKey,
   isBlocking,
+  isCriticalArea,
   score,
   toConsider,
   verdict,
@@ -141,9 +142,9 @@ export function answerOf(review: ReviewPayload): Answer {
     deeper_review: { recommended: review.deeperReview !== null, reason: review.deeperReview ?? '' },
     // KNT-153. A review of an earlier runner has no question.
     questions: review.questions ?? [],
-    // KNT-217. A review of a runner before KNT-212 has no score before the caps.
-    rawScore: review.rawScore ?? null,
-    scoreCap: review.scoreCap ?? null,
+    // KNT-218. The verdict does not approve a critical change that the review did not verify. A runner
+    // before KNT-218 sends no such key, but it caps the score of that change at 3, so it never approves either.
+    humanReview: review.humanReview ? { ...review.humanReview, areas: review.humanReview.areas.filter(isCriticalArea) } : null,
   }
 }
 
