@@ -270,13 +270,15 @@ export function toCheck(answer: Answer, lines: Anchors, raised: boolean): number
  * The head of a review, in this order:
  * 1. a finding blocks: `N blocking issues`;
  * 2. else a P0 or P1 asks a person to look (`toCheck`): `N issues to check`;
- * 3. else `Nothing blocking`, also with P2 findings.
+ * 3. else a critical change that the review did not verify (KNT-218): `Review by a person required`;
+ * 4. else `Nothing blocking`, also with P2 findings.
  */
 function reviewHead(answer: Answer, lines: Anchors, raised: boolean, icons: Icons): string {
   const blocking = answer.findings.filter((f) => isBlocking(f, lines)).length;
   if (blocking) return withIcon('blocking', icons, `${blocking} blocking issue${blocking === 1 ? '' : 's'}`);
   const checks = toCheck(answer, lines, raised);
   if (checks) return withIcon('warning', icons, `${checks} issue${checks === 1 ? '' : 's'} to check`);
+  if (answer.humanReview) return withIcon('warning', icons, 'Review by a person required');
   return withIcon('ok', icons, 'Nothing blocking');
 }
 
@@ -286,7 +288,7 @@ export function reviewBody(answer: Answer, lines: Anchors, level: Level, usage: 
   const deeper = deeperReview(answer, level);
   const risk = shownRisk(answer.risk, answer.findings.filter((f) => isBlocking(f, lines)).length);
   return (
-    `${MARKER_SUMMARY}\n**Confidence score: ${score(answer, lines)}/5** · ${head} · ${risk}\n\n` +
+    `${MARKER_SUMMARY}\n**Confidence score: ${score(answer, lines)}/5** · ${head}${risk ? ` · ${risk}` : ''}\n\n` +
     (answer.humanReview ? `${humanReviewNote(answer.humanReview, poster)}\n\n` : '') +
     (deeper ? `${deeperReviewNote(deeper, poster)}\n\n` : '') +
     `<sub>${costLine(level, usage, poster?.by)} · The summary, the diagram and the list of findings are at the end of the PR description.</sub>`
@@ -331,7 +333,7 @@ export function descriptionBlock(
 ): string {
   const icons = context.poster?.icons ?? 'emoji';
   const risk = shownRisk(answer.risk, answer.findings.filter((f) => isBlocking(f, lines)).length);
-  const out = [BLOCK_START, '', '---', '', `<h2>${context.poster?.by ?? ACTION.name} · ${scoreTitle(score(answer, lines), icons)}</h2>`, '', risk, ''];
+  const out = [BLOCK_START, '', '---', '', `<h2>${context.poster?.by ?? ACTION.name} · ${scoreTitle(score(answer, lines), icons)}</h2>`, '', ...(risk ? [risk, ''] : [])];
   if (answer.humanReview) out.push(humanReviewNote(answer.humanReview, context.poster), '');
   const deeper = deeperReview(answer, context.level);
   if (deeper) out.push(deeperReviewNote(deeper, context.poster), '');

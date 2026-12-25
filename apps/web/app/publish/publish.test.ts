@@ -64,8 +64,8 @@ function setup(head = HEAD1, publicUrl = true, docsUrl?: string) {
   let warnings: { event: string; fields: Record<string, unknown> }[] = []
   let publish = (review: ReviewPayload, withChecks = true) =>
     publishReview(github, target, review, { checks: withChecks ? checks : null, warn: (event, fields) => warnings.push({ event, fields }) })
-  let republish = (review: ReviewPayload, from: string) =>
-    publishUnchanged(github, target, review, from, { checks, warn: (event, fields) => warnings.push({ event, fields }) })
+  let republish = (review: ReviewPayload, from: string, headReview?: { sourceId: number; marker: string }) =>
+    publishUnchanged(github, target, review, from, { checks, warn: (event, fields) => warnings.push({ event, fields }), ...(headReview ? { headReview } : {}) })
   return { fake, publish, republish, warnings }
 }
 
@@ -117,13 +117,13 @@ describe('publishReview', () => {
 
   it('KNT-218. does not approve a critical change that the review did not verify, and says why', async () => {
     let { fake, publish } = setup()
-    let humanReview = { areas: ['auth'], files: ['apps/gateway/session.ts'], missing: ['roles' as const] }
+    let humanReview = { areas: ['auth'], files: ['src/auth/session.ts'], missing: ['roles' as const] }
     let outcome = await publish(payload({ score: 4, verdict: 'COMMENT', findings: [], humanReview }))
     assert.equal(outcome.score, 4)
     let [review] = fake.state.reviews
     assert.equal(review!.state, 'COMMENTED', 'a score of 4 approves only a verified change')
     assert.match(review!.body, /\*\*Confidence score: 4\/5\*\* · /)
-    assert.match(review!.body, /\*\*A person must review this pull request, so Kentō does not approve it\.\*\* It changes authentication \(`apps\/gateway\/session\.ts`\)/)
+    assert.match(review!.body, /\*\*A person must review this pull request, so Kentō does not approve it\.\*\* It changes authentication \(`src\/auth\/session\.ts`\)/)
     assert.match(fake.state.pr.body, /A person must review this pull request/)
     assert.deepEqual(fake.state.pr.labels, ['review: 4/5'])
 
@@ -615,6 +615,19 @@ describe('publishReview', () => {
 })
 
 describe('publishUnchanged (REV-89)', () => {
+  it('KNT-218. the review of a reused head does not approve a critical change that the review did not verify', async () => {
+    let { fake, publish, republish } = setup()
+    let humanReview = { areas: ['auth'], files: ['src/auth/session.ts'], missing: ['roles' as const] }
+    await publish(payload({ score: 4, verdict: 'COMMENT', findings: [], humanReview }))
+    fake.state.pr.head = HEAD2
+    await republish(payload({ head: HEAD2, score: 4, verdict: 'COMMENT', findings: [], humanReview, costUsd: 0 }), HEAD1, { sourceId: 1, marker: 'copy-1' })
+    let copy = fake.state.reviews.at(-1)!
+    assert.equal(copy.commitId, HEAD2)
+    assert.equal(copy.state, 'COMMENTED')
+    assert.match(copy.body, /A person must review this pull request/)
+    assert.match(fake.state.pr.body, /A person must review this pull request/)
+  })
+
   it('writes the block, the label and the check of the new head, and no review, comment or reply', async () => {
     let { fake, publish, republish, warnings } = setup()
     await publish(payload())

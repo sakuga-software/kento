@@ -357,7 +357,7 @@ test('the text of a critical change that the review did not verify: no "low risk
   const warning = withCriticalText(answer({ risk: 'Low risk. Not safe to merge without a check of the role route.' }), review([], []));
   assert.equal(warning.risk, 'Not safe to merge without a check of the role route.', 'a warning stays');
   const safe = withCriticalText(answer({ risk: 'Safe to merge.' }), review([], []));
-  assert.equal(safe.risk, 'Critical change (access control).');
+  assert.equal(safe.risk, '', 'the note of human review names the areas');
   const paths = withCriticalText(answer(), review(['README.md'], ['admin']));
   assert.match(paths.summary, /Paths checked: `README\.md` \(not in the diff\)\. Roles checked: `admin`\.$/);
   const roles = withCriticalText(answer(), review(['app/routes/members.ts'], ['none']));
@@ -478,7 +478,7 @@ test('the review of a critical change: the checklist in the pack, the request fo
   assert.deepEqual(result.answer.humanReview, result.humanReview);
   assert.match(model.messages[0]!, /# Critical change/);
   assert.match(model.messages[0]!, /access: `app\/routes\/members\.ts`/);
-  assert.equal(result.answer.risk, 'Critical change (access control).');
+  assert.equal(result.answer.risk, '');
   assert.doesNotMatch(result.answer.summary, /3 at most/);
 
   const named = fakeModel(answer({ checked: { paths: ['app/routes/members.ts'], roles: ['owner', 'admin'] } }));

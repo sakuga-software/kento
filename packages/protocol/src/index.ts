@@ -760,13 +760,13 @@ export type ReviewPayload = {
    */
   fellBack?: { from: string; resetAt: string | null };
   /**
-   * KNT-212, with the feature `raw-score`: the score after the floors and before the caps (a critical
-   * change, files of logic not read, a blocking finding). A `rescore` never gives more.
+   * KNT-212, with the feature `raw-score`: the score after the floors and before the caps (files of
+   * logic not read, a blocking finding). A `rescore` never gives more.
    */
   rawScore?: number;
   /**
-   * KNT-212, with the feature `raw-score`: the highest score that the caps of a critical change
-   * (KNT-154) and of files of logic not read (KNT-166) allow. Null: no such cap.
+   * KNT-212, with the feature `raw-score`: the highest score that the cap of files of logic not read
+   * (KNT-166) allows. Null: no such cap. A runner before KNT-218 also capped a critical change at 3.
    */
   scoreCap?: number | null;
   /**

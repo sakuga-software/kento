@@ -620,7 +620,8 @@ export function withCriticalText<A extends Answer>(answer: A, critical: Critical
   // A review that did not verify the change drops the sentences of the model that advise a merge (risk.ts); a warning stays.
   const kept = critical.capped ? withoutMergeAdvice(answer.risk ?? '') : (answer.risk ?? '').trim();
   const held = critical.capped && !critical.lite;
-  const risk = held ? kept || areas : kept ? `${areas} ${kept}` : areas;
+  // The note of human review names the areas: a risk with nothing more stays empty.
+  const risk = held ? kept : kept ? `${areas} ${kept}` : areas;
   const { paths, others, roles, noRole } = critical.checks;
   const lines: string[] = [];
   if (paths.length || others.length) lines.push(`Paths checked: ${[...paths.map(quote), ...others.map((p) => `${quote(p)} (not in the diff)`)].join(', ')}.`);

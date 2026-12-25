@@ -282,13 +282,13 @@ test('KNT-218. a critical change that the review did not verify: the score of th
     ...answer,
     confidence_score: 4,
     findings: [],
-    humanReview: { areas: ['auth', 'access'], files: ['apps/gateway/session.ts', 'apps/gateway/auth.ts', 'a.ts', 'b.ts', 'c.ts'], missing: ['roles'] },
+    humanReview: { areas: ['auth', 'access'], files: ['src/auth/session.ts', 'src/auth/guard.ts', 'a.ts', 'b.ts', 'c.ts'], missing: ['roles'] },
   } as Answer;
   const note =
     '**A person must review this pull request, so Kentō does not approve it.** It changes authentication and access control ' +
-    '(`apps/gateway/session.ts`, `apps/gateway/auth.ts`, `a.ts` and 2 more), and the review did not name the user role that it checked, or why no role applies.';
+    '(`src/auth/session.ts`, `src/auth/guard.ts`, `a.ts` and 2 more), and the review did not name the user role that it checked, or why no role applies.';
   const body = reviewBody(held, anchors, 'balanced', usage, kento);
-  assert.match(body, /^\*\*Confidence score: 4\/5\*\* · /m);
+  assert.match(body, /^\*\*Confidence score: 4\/5\*\* · [^\n]*Review by a person required · /m);
   assert.ok(body.includes(note), body);
   assert.doesNotMatch(body, /before the cap/);
   assert.equal(verdict(held, anchors, 'balanced'), 'COMMENT');
@@ -301,7 +301,10 @@ test('KNT-218. a critical change that the review did not verify: the score of th
   assert.match(paths, /so Sakuga Review does not approve it/);
   assert.match(humanReviewNote({ areas: ['ci'], files: ['x.yml'], missing: ['paths', 'roles'] }, kento), /did not name the files and the roles that it checked\.$/);
   // No note without the field.
-  assert.doesNotMatch(reviewBody({ ...held, humanReview: null }, anchors, 'balanced', usage, kento), /A person must review/);
+  assert.doesNotMatch(reviewBody({ ...held, humanReview: null }, anchors, 'balanced', usage, kento), /A person must review|by a person/);
+  // A risk with nothing more than the areas is empty: no separator.
+  assert.match(reviewBody({ ...held, risk: '' }, anchors, 'balanced', usage, kento), /^\*\*Confidence score: 4\/5\*\* · [^\n]*Review by a person required\n/m);
+  assert.doesNotMatch(withBlock('', descriptionBlock({ ...held, risk: '' }, [], [], 0, usage, anchors, context)), /<\/h2>\n\n\n/);
   // A rescore changes the score and keeps the note. A block of an earlier release loses its note of the cap.
   const lowered = withBlockScore(block, head, 2)!;
   assert.ok(lowered.includes(`Confidence score: 2/5 ${picture('gauge-2', '2/5', 26)}`));
