@@ -115,6 +115,25 @@ describe('publishReview', () => {
     assert.equal(check!.token, 'ghs_fake_checks_2', 'the check goes with its own token')
   })
 
+  it('KNT-218. does not approve a critical change that the review did not verify, and says why', async () => {
+    let { fake, publish } = setup()
+    let humanReview = { areas: ['auth'], files: ['apps/gateway/session.ts'], missing: ['roles' as const] }
+    let outcome = await publish(payload({ score: 4, verdict: 'COMMENT', findings: [], humanReview }))
+    assert.equal(outcome.score, 4)
+    let [review] = fake.state.reviews
+    assert.equal(review!.state, 'COMMENTED', 'a score of 4 approves only a verified change')
+    assert.match(review!.body, /\*\*Confidence score: 4\/5\*\* · /)
+    assert.match(review!.body, /\*\*A person must review this pull request, so Kentō does not approve it\.\*\* It changes authentication \(`apps\/gateway\/session\.ts`\)/)
+    assert.match(fake.state.pr.body, /A person must review this pull request/)
+    assert.deepEqual(fake.state.pr.labels, ['review: 4/5'])
+
+    // The same score with no such change approves.
+    fake.state.pr.head = HEAD2
+    await publish(payload({ head: HEAD2, score: 4, verdict: 'APPROVE', findings: [] }))
+    assert.equal(fake.state.reviews.at(-1)!.state, 'APPROVED')
+    assert.doesNotMatch(fake.state.pr.body, /A person must review/)
+  })
+
   it('gives its description to a label of an earlier release, and leaves a label that has it', async () => {
     let { fake, publish } = setup()
     fake.state.repoLabels.add('review: 2/5')

@@ -1,8 +1,8 @@
 // KNT-154. A critical change: a pull request that touches authentication, access control, CI, the
 // supply chain, secrets, webhooks, payments, a migration of data or the security of the web layer.
-// The review of such a change gets a checklist, and a score of 3/5 at most unless it names a file
-// of the diff and a role that it checked. A lite review of it scores 3 at most and recommends a
-// deeper one.
+// The review of such a change gets a checklist. If it does not name a file of the diff and a role
+// that it checked, a person must review the pull request and Kentō does not approve it (KNT-218).
+// A lite review of it recommends a deeper one.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffPath, git } from './git.ts';
@@ -10,6 +10,7 @@ import { diffPath, git } from './git.ts';
 /** The areas that make a change critical. */
 export const CRITICAL_AREAS = ['auth', 'access', 'ci', 'supply', 'secrets', 'webhooks', 'payments', 'migrations', 'web'] as const;
 export type CriticalArea = (typeof CRITICAL_AREAS)[number];
+export const isCriticalArea = (area: string): area is CriticalArea => (CRITICAL_AREAS as readonly string[]).includes(area);
 
 /** Why a change is critical: each area, with the files that put it there. Null: not critical. */
 export type Criticality = { areas: CriticalArea[]; files: { path: string; area: CriticalArea }[] };
@@ -314,7 +315,7 @@ export type CheckContext = { files: ReadonlySet<string>; texts: readonly string[
 /**
  * What the engine verified of the `checked` of an answer: the paths that name a file of the diff, a
  * route or a library that the texts hold (`paths`), the others (`others`), the roles that are no
- * placeholder (`roles`), and what is missing for the cap to go.
+ * placeholder (`roles`), and what is missing for the engine to approve the pull request.
  */
 export type CheckResult = { checked: boolean; paths: string[]; others: string[]; roles: string[]; noRole: string | null; missing: ('paths' | 'roles')[] };
 
@@ -327,7 +328,7 @@ const ROLE_WORDS =
   /\b(owners?|admins?|administrators?|members?|viewers?|guests?|anonymous|signed[- ]out|logged[- ]out|not (signed|logged) in|no account|bots?|apps?|forks?|maintainers?|collaborators?)\b/;
 
 // KNT-217. Code that checks roles of users: then a review must name a role, and a reason why no
-// role applies does not lift the cap. A word in a comment ("the role of the database") is no check.
+// role applies does not count. A word in a comment ("the role of the database") is no check.
 const ROLES_IN_CODE = new RegExp(
   [
     /\b(isAdmin|isOwner|isMember|isStaff|isModerator|hasRoles?|hasPermissions?|hasScope|requireRole|requireAdmin|requireOwner|requirePermission|checkPermission|assertCan|authorize\w*)\b/.source,

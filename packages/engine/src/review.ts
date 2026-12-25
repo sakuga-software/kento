@@ -2,7 +2,7 @@
 import { answeredSection, dropRefuted, refutedThreadIds, type AnsweredThread } from './answered.ts';
 import { fingerprint } from './fingerprint.ts';
 import { changedFiles, criticality, criticalSection, namesChecks, areasText, type CheckContext, type CheckResult, type Criticality } from './critical.ts';
-import { anchor, answerSchema, toConsider, changedLines, CRITICAL_UNCHECKED_SCORE, deeperReview, diagram, hunkLines, isBlocking, score, scoreOf, shownPatch, suggestionRange, verdict, type Answer, type ChangedLines, type CriticalReview, type Finding, type HunkLines, type Usage } from './findings.ts';
+import { anchor, answerSchema, toConsider, changedLines, deeperReview, diagram, hunkLines, isBlocking, score, scoreOf, shownPatch, suggestionRange, verdict, type Answer, type ChangedLines, type CriticalReview, type Finding, type HumanReview, type HunkLines, type Usage } from './findings.ts';
 import { git } from './git.ts';
 import { checkMissingNames } from './imports.ts';
 import { moveUnreadPremises } from './premise.ts';
@@ -152,11 +152,13 @@ export type ReviewResult = {
   moved?: ReviewedFinding[];
   /** KNT-154. The change is critical, and whether the review named what it checked; null otherwise. */
   critical: CriticalReview | null;
+  /** KNT-218. A person must review this critical change, and why; null otherwise. */
+  humanReview: HumanReview | null;
   /** KNT-212. The score after the floors and before the caps: a `rescore` never gives more. */
   rawScore: number;
   /**
-   * KNT-212. The highest score that the cap of a critical change (KNT-154) and the cap of the files
-   * of logic not read (KNT-166) allow, or null when neither applies. A `rescore` keeps it.
+   * KNT-212. The highest score that the cap of the files of logic not read (KNT-166) allows, or null.
+   * A `rescore` keeps it. KNT-218: a critical change no longer caps the score.
    */
   scoreCap: number | null;
 };
@@ -429,11 +431,11 @@ export function finishReview<F extends Finding>(
   const { base, pack, skipped, rules, lines, hunks, threads, rejected, earlier, diffHash, reuseKey, delta, seen, contextHash, coverage } = prepared;
   const log = input.log ?? ((message: string) => process.stderr.write(`${message}\n`));
   const fileAt = headFiles(input.repoDir, input.head, log);
-  // KNT-154. A critical change, what the answer named that the engine can verify, and whether the
-  // score is capped. A review in passes is checked pass by pass. The score, the verdict and the
+  // KNT-154. A critical change, what the answer named that the engine can verify, and whether Kentō
+  // holds the approval (KNT-218). A review in passes is checked pass by pass. The score, the verdict and the
   // deeper review read it.
   const critical = prepared.critical && prepared.checkContext ? criticalReview(prepared.critical, prepared.checkContext, answer, input.level) : null;
-  answer = critical ? withCriticalText({ ...answer, critical }, critical) : { ...answer, critical: null };
+  answer = critical ? withCriticalText({ ...answer, critical, humanReview: humanReviewOf(critical) }, critical) : { ...answer, critical: null, humanReview: null };
   // A finding cites a rule of the pack, or none; the floor of the rule sets its lowest severity. It
   // runs before the anchors and the fingerprint, so that the score, the verdict and the fingerprint
   // see the rule.
@@ -529,7 +531,6 @@ export function finishReview<F extends Finding>(
   const said = Number(answer.confidence_score) || 0;
   const rawScore = scoreOf(said);
   const cap = applyCoverage(answer, coverage);
-  const caps = [cap, critical?.capped ? CRITICAL_UNCHECKED_SCORE : null].filter((c): c is number => c !== null);
   if (cap !== null && said > cap) log(`score capped at ${cap}: the model said ${said}, and the review did not read ${coverage!.logic.length} changed file${coverage!.logic.length === 1 ? '' : 's'} of logic`);
   const reviewed = (f: F) => ({ ...f, anchor: anchor(f, lines), blocking: isBlocking(f, lines), suggestion_range: null, fingerprint: fingerprint(f, fileAt(f.path)) });
   const findings = answer.findings.map(({ patch: given, ...f }) => {
@@ -549,7 +550,7 @@ export function finishReview<F extends Finding>(
     level: input.level,
     base,
     head: input.head,
-    answer: { ...answer, rawScore, scoreCap: caps.length ? Math.min(...caps) : null },
+    answer,
     findings,
     score: score(answer, lines),
     verdict: verdict(answer, lines, input.level),
@@ -580,15 +581,16 @@ export function finishReview<F extends Finding>(
     coverage: coverage ?? null,
     moved: moved.map(({ patch: _patch, ...f }) => reviewed(f as F)) as (ReviewedFinding & F)[],
     critical,
+    humanReview: answer.humanReview ?? null,
     rawScore,
-    scoreCap: caps.length ? Math.min(...caps) : null,
+    scoreCap: cap,
   };
 }
 
 /**
  * KNT-154. The review of a critical change: what the engine verified of `checked`, pass by pass for a
  * review in passes (the first pass that names a verified path and a real role wins, else the pass
- * that named the most), and whether the score is capped: when no pass named both, or at lite.
+ * that named the most), and whether Kentō holds the approval: when no pass named both, or at lite.
  */
 export function criticalReview(critical: Criticality, context: CheckContext, answer: Pick<Answer, 'checked' | 'checkedByPass'>, level: Level): CriticalReview {
   const given = answer.checkedByPass?.length ? answer.checkedByPass : [answer.checked ?? { paths: [], roles: [] }];
@@ -599,34 +601,31 @@ export function criticalReview(critical: Criticality, context: CheckContext, ans
   return { ...critical, checked: best.checked, checks: best, lite, capped: lite || !best.checked };
 }
 
+/** KNT-218. Why a person must review a critical change: null when the review verified it, or at lite (the deeper review says why). */
+export function humanReviewOf(critical: CriticalReview): HumanReview | null {
+  if (!critical.capped || critical.lite || !critical.checks.missing.length) return null;
+  return { areas: critical.areas, files: [...new Set(critical.files.map((f) => f.path))], missing: critical.checks.missing };
+}
+
 /**
- * KNT-154. The risk and the summary of a critical change, as the reader sees them. The risk names the
- * areas; when the score is capped, it drops each sentence of the model that calls the change safe.
- * The summary lists the paths that the engine verified, the others marked "(not in the diff)", the
- * roles, and says what is missing when the score is capped.
+ * KNT-154. The risk and the summary of a critical change, as the reader sees them. When the review
+ * did not verify the change, the risk drops each sentence of the model that calls the change safe;
+ * the note of human review (KNT-218) names the areas, so the risk does not. Else the risk names the
+ * areas. The summary lists the paths that the engine verified, the others marked "(not in the diff)",
+ * and the roles.
  */
 export function withCriticalText<A extends Answer>(answer: A, critical: CriticalReview): A {
   const areas = `Critical change (${areasText(critical.areas)}).`;
   const quote = (item: string) => `\`${item.replace(/`/g, "'").replace(/\s+/g, ' ').trim()}\``;
-  // A capped score drops the sentences of the model that advise a merge (risk.ts); a warning stays.
+  // A review that did not verify the change drops the sentences of the model that advise a merge (risk.ts); a warning stays.
   const kept = critical.capped ? withoutMergeAdvice(answer.risk ?? '') : (answer.risk ?? '').trim();
-  const risk = kept ? `${areas} ${kept}` : `${areas} It needs a review that names the paths and the roles that it checked.`;
-  const { paths, others, roles, noRole, missing } = critical.checks;
+  const held = critical.capped && !critical.lite;
+  const risk = held ? kept || areas : kept ? `${areas} ${kept}` : areas;
+  const { paths, others, roles, noRole } = critical.checks;
   const lines: string[] = [];
   if (paths.length || others.length) lines.push(`Paths checked: ${[...paths.map(quote), ...others.map((p) => `${quote(p)} (not in the diff)`)].join(', ')}.`);
   if (roles.length) lines.push(`Roles checked: ${roles.map(quote).join(', ')}.`);
   if (noRole) lines.push(`No role applies: ${noRole.replace(/[.\s]+$/, '')}.`);
-  if (missing.length) {
-    const what =
-      missing.length === 2
-        ? 'no file of the diff and no role'
-        : missing[0] === 'paths'
-          ? 'no file of the diff, route or library endpoint of the change'
-          : 'no role (a placeholder such as "none" or "all" is none)';
-    lines.push(`The review named ${what} that it checked, so the score of this critical change is 3 at most.`);
-  } else if (critical.lite) {
-    lines.push('A lite review of a critical change scores 3 at most. A balanced or heavy review that names its checks can score more.');
-  }
   return { ...answer, risk, summary: [answer.summary, lines.join(' ')].filter((t) => t?.trim()).join('\n\n') };
 }
 

@@ -443,6 +443,11 @@ test('KNT-212. a rescore job carries the review, its open findings and the rejec
   assert.ok(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), rawScore: 4, scoreCap: 3 } }).ok);
   assert.ok(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), rawScore: 4, scoreCap: null } }).ok);
   assert.equal(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), rawScore: 0 } }).ok, false);
+  // KNT-218. A critical change that the review did not verify.
+  const humanReview = { areas: ['auth'], files: ['apps/gateway/session.ts'], missing: ['roles'] };
+  assert.ok(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), humanReview } }).ok);
+  assert.equal(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), humanReview: { ...humanReview, missing: ['owner'] } } }).ok, false);
+  assert.equal(parseResultRequest({ outcome: 'done', attempt: 1, review: { ...review(), humanReview: null } }).ok, false, 'absent, never null');
 
   const rescored = {
     outcome: 'rescored',
