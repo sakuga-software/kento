@@ -39,8 +39,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/protocol
       '@remix-run/ui':
-        specifier: 0.16.0
-        version: 0.16.0
+        specifier: 0.14.0
+        version: 0.14.0
       better-auth:
         specifier: 1.7.31
         version: 1.7.31(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(kysely@0.29.9)(postgres@4.3.0))
@@ -1708,8 +1708,8 @@ packages:
       playwright:
         optional: true
 
-  '@remix-run/ui@0.16.0':
-    resolution: {integrity: sha512-I/G8SFEdHljY/VhQvoSy/eaxPJNTSP9G8RRHJFFtrGjOvkEsBMQW0NqN/tyIPcl64aZVcQnQCKArwbOg5DePBg==}
+  '@remix-run/ui@0.14.0':
+    resolution: {integrity: sha512-UsmgSnD06qeRVSYpzaEQ9wHPlROg+ajTKPdecPtpza3yp9+qyZdVfwiVGALex1kbw9Xl2+U0JLwLcyWSkBGClA==}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -2359,9 +2359,6 @@ packages:
   supports-color@7.2.0:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
     engines: {node: '>=8'}
-
-  tabbable@6.5.3:
-    resolution: {integrity: sha512-j4SIctxVKG30ZFqT+NETm1f6NS5fiE6WGCXvwvwnUTKB1GptoRzY1oHbBroG2B7aAalbCOVwXZouUXqgbwnEAQ==}
 
   tinyexec@1.5.1:
     resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
@@ -3568,11 +3565,10 @@ snapshots:
       - '@emnapi/core'
       - '@emnapi/runtime'
 
-  '@remix-run/ui@0.16.0':
+  '@remix-run/ui@0.14.0':
     dependencies:
       '@remix-run/component': 1.5.0
       '@remix-run/data-schema': 1.0.2
-      tabbable: 6.5.3
 
   '@standard-schema/spec@1.1.0': {}
 
@@ -4190,8 +4186,6 @@ snapshots:
   supports-color@7.2.0:
     dependencies:
       has-flag: 4.0.0
-
-  tabbable@6.5.3: {}
 
   tinyexec@1.5.1: {}
 
