@@ -1,7 +1,7 @@
 // The review of a pull request, from the checkout to the findings, the score and the verdict.
 import { answeredSection, dropRefuted, refutedThreadIds, type AnsweredThread } from './answered.ts';
 import { fingerprint } from './fingerprint.ts';
-import { changedFiles, criticality, criticalSection, namesChecks, areasText, type CheckContext, type Criticality } from './critical.ts';
+import { changedFiles, criticality, criticalSection, namesChecks, areasText, type CheckContext, type CheckResult, type Criticality } from './critical.ts';
 import { anchor, answerSchema, toConsider, changedLines, CRITICAL_UNCHECKED_SCORE, deeperReview, diagram, hunkLines, isBlocking, score, scoreOf, shownPatch, suggestionRange, verdict, type Answer, type ChangedLines, type CriticalReview, type Finding, type HunkLines, type Usage } from './findings.ts';
 import { git } from './git.ts';
 import { checkMissingNames } from './imports.ts';
@@ -549,7 +549,7 @@ export function finishReview<F extends Finding>(
     level: input.level,
     base,
     head: input.head,
-    answer,
+    answer: { ...answer, rawScore, scoreCap: caps.length ? Math.min(...caps) : null },
     findings,
     score: score(answer, lines),
     verdict: verdict(answer, lines, input.level),
@@ -593,7 +593,8 @@ export function finishReview<F extends Finding>(
 export function criticalReview(critical: Criticality, context: CheckContext, answer: Pick<Answer, 'checked' | 'checkedByPass'>, level: Level): CriticalReview {
   const given = answer.checkedByPass?.length ? answer.checkedByPass : [answer.checked ?? { paths: [], roles: [] }];
   const results = given.map((c) => namesChecks(c, context));
-  const best = results.find((r) => r.checked) ?? [...results].sort((a, b) => b.paths.length + b.roles.length - (a.paths.length + a.roles.length))[0]!;
+  const named = (r: CheckResult) => r.paths.length + r.roles.length + (r.noRole ? 1 : 0);
+  const best = results.find((r) => r.checked) ?? [...results].sort((a, b) => named(b) - named(a))[0]!;
   const lite = level === 'lite';
   return { ...critical, checked: best.checked, checks: best, lite, capped: lite || !best.checked };
 }
@@ -610,10 +611,11 @@ export function withCriticalText<A extends Answer>(answer: A, critical: Critical
   // A capped score drops the sentences of the model that advise a merge (risk.ts); a warning stays.
   const kept = critical.capped ? withoutMergeAdvice(answer.risk ?? '') : (answer.risk ?? '').trim();
   const risk = kept ? `${areas} ${kept}` : `${areas} It needs a review that names the paths and the roles that it checked.`;
-  const { paths, others, roles, missing } = critical.checks;
+  const { paths, others, roles, noRole, missing } = critical.checks;
   const lines: string[] = [];
   if (paths.length || others.length) lines.push(`Paths checked: ${[...paths.map(quote), ...others.map((p) => `${quote(p)} (not in the diff)`)].join(', ')}.`);
   if (roles.length) lines.push(`Roles checked: ${roles.map(quote).join(', ')}.`);
+  if (noRole) lines.push(`No role applies: ${noRole.replace(/[.\s]+$/, '')}.`);
   if (missing.length) {
     const what =
       missing.length === 2

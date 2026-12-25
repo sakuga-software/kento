@@ -141,6 +141,9 @@ export function answerOf(review: ReviewPayload): Answer {
     deeper_review: { recommended: review.deeperReview !== null, reason: review.deeperReview ?? '' },
     // KNT-153. A review of an earlier runner has no question.
     questions: review.questions ?? [],
+    // KNT-217. A review of a runner before KNT-212 has no score before the caps.
+    rawScore: review.rawScore ?? null,
+    scoreCap: review.scoreCap ?? null,
   }
 }
 

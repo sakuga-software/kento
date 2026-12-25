@@ -86,6 +86,12 @@ export type Answer = {
    */
   critical?: CriticalReview | null;
   /**
+   * KNT-217. The score before the caps (KNT-212 `rawScore`) and the highest score that the caps allow
+   * (`scoreCap`), to show the score before the cap. The engine sets them; the model never gives them.
+   */
+  rawScore?: number | null;
+  scoreCap?: number | null;
+  /**
    * KNT-153. What the review asks the author to confirm or to check: no defect, no thread, no block,
    * and no weight in the score. An answer of an earlier release has none.
    */
@@ -249,8 +255,9 @@ export const ANSWER_SCHEMA = {
     // KNT-154. Empty lists when the pack holds no Critical change section.
     checked: {
       type: 'object',
-      properties: { paths: { type: 'array', items: { type: 'string' } }, roles: { type: 'array', items: { type: 'string' } } },
-      required: ['paths', 'roles'],
+      // KNT-217. `no_role`: why no role applies to the check, or an empty string.
+      properties: { paths: { type: 'array', items: { type: 'string' } }, roles: { type: 'array', items: { type: 'string' } }, no_role: { type: 'string' } },
+      required: ['paths', 'roles', 'no_role'],
       additionalProperties: false,
     },
   },
@@ -387,6 +394,17 @@ export function score(answer: Answer, lines: Anchors): number {
   let raw = scoreOf(answer.confidence_score);
   if (answer.critical?.capped) raw = Math.min(raw, CRITICAL_UNCHECKED_SCORE);
   return answer.findings.some((f) => isBlocking(f, lines)) ? Math.min(raw, 2) : raw;
+}
+
+/**
+ * KNT-217. The score before the caps, when the cap of a critical change or of files not read gives the
+ * score that the reader sees; null otherwise. A score below the cap comes from something else (a
+ * blocking finding, a rescore), and gets no such note.
+ */
+export function scoreBeforeCap(answer: Answer, lines: Anchors): number | null {
+  const { rawScore: raw, scoreCap: cap } = answer;
+  if (typeof raw !== 'number' || typeof cap !== 'number') return null;
+  return scoreOf(raw) > cap && score(answer, lines) === cap ? scoreOf(raw) : null;
 }
 
 /** The diagram, or null when the model gave none or a shape that GitHub could fail to render. */

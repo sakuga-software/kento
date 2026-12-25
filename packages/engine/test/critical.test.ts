@@ -262,7 +262,7 @@ test('a file of the diff with parentheses, brackets, a $ or a space in its path 
     'app/my folder/file name.ts',
     'app/my folder/file name.ts: the check of the role',
   ]) {
-    assert.deepEqual({ path, ...named(path) }, { path, checked: true, paths: [path], others: [], roles: ['admin'], missing: [] });
+    assert.deepEqual({ path, ...named(path) }, { path, checked: true, paths: [path], others: [], roles: ['admin'], noRole: null, missing: [] });
   }
   // A whole path only: a path that holds a file of the diff, or a part of one, is no file of the diff.
   for (const path of ['docs/README.md', 'README.md.bak', 'app/(group)/feature', 'other/app/(group)/feature/actions.ts', '(group)/feature/actions.ts', 'app/(group)/feature/actions.tsx', 'app/my folder/file']) {
@@ -307,6 +307,32 @@ test('a lite review of a critical change scores 3 at most and recommends a deepe
   assert.equal(deeperReview(answer(), 'lite'), null);
   // The reason of the model wins.
   assert.equal(deeperReview({ ...lite, deeper_review: { recommended: true, reason: 'Check the role route.' } }, 'lite'), 'Check the role route.');
+});
+
+test('KNT-217. a check with no user role lifts the cap with its principal or a reason; a placeholder does not', () => {
+  const gateway: CheckContext = { files: context.files, texts: ['const session = sessions.get(device.id)'] };
+  const check = (no_role: string, roles: string[] = [], at: CheckContext = gateway) =>
+    criticalReview(critical, at, { checked: { paths: ['app/routes/members.ts'], roles, no_role } }, 'balanced');
+  const why = 'The gateway checks `device.id` and its subscription, and the app has no user role.';
+  const reasoned = check(why);
+  assert.equal(reasoned.capped, false);
+  assert.equal(reasoned.checks.noRole, why);
+  assert.match(withCriticalText(answer(), reasoned).summary, /No role applies: The gateway checks `device\.id` and its subscription, and the app has no user role\./);
+  // A placeholder, a short text, or a sentence that names no code of the change keeps the cap.
+  for (const placeholder of ['none', 'n/a', 'not applicable', '', '   ', 'no role here', 'no role is needed here', 'The check uses `tenantId`, which the change does not hold.']) {
+    assert.equal(check(placeholder).capped, true, placeholder);
+  }
+  // A reason does not replace the path.
+  assert.equal(criticalReview(critical, gateway, { checked: { paths: [], roles: [], no_role: why } }, 'balanced').capped, true);
+  // Code that checks roles of users: a reason does not lift the cap. A word in a comment is no check.
+  for (const code of ["if (member.role === 'admin') return;", 'if (!user.roles.includes(required)) throw forbidden()', 'if (membership.type !== owner) return', 'if (!canEdit(project)) return', "token.scopes.includes('write')"]) {
+    assert.equal(check(why, [], { files: context.files, texts: [...gateway.texts, code] }).capped, true, code);
+  }
+  assert.equal(check(why, [], { files: context.files, texts: [...gateway.texts, '/** The role of the gateway can write this column only. */'] }).capped, false);
+  // A principal that the code names is a role: `device` in the changed lines.
+  assert.equal(check('', ['device']).capped, false);
+  // A real role wins: the reason is not shown.
+  assert.equal(check(why, ['admin']).checks.noRole, null);
 });
 
 test('one pass must name both a path and a role: a path of one pass and a role of another do not count', () => {
