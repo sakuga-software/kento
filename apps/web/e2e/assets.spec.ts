@@ -18,11 +18,11 @@ test('a page with components preloads its modules, gets them compressed and cach
   let page = await context.newPage()
   let errors = watchConsole(page)
 
-  let files: { url: string; type: string; encoding: string | undefined; cache: string | undefined; vary: string | undefined }[] = []
+  let files: { url: string; type: string; encoding: string | undefined; length: number; cache: string | undefined; vary: string | undefined }[] = []
   page.on('response', (response) => {
     let url = new URL(response.url())
     let headers = response.headers()
-    files.push({ url: url.pathname, type: response.request().resourceType(), encoding: headers['content-encoding'], cache: headers['cache-control'], vary: headers['vary'] })
+    files.push({ url: url.pathname, type: response.request().resourceType(), encoding: headers['content-encoding'], length: Number(headers['content-length']), cache: headers['cache-control'], vary: headers['vary'] })
   })
   await page.goto('/repos')
   await hydrated(page)
@@ -39,14 +39,15 @@ test('a page with components preloads its modules, gets them compressed and cach
   expect(preloads).toContain(runtime)
   expect(preloads.some((href) => href.startsWith('/assets/app/ui/public/row-menu.@'))).toBe(true)
 
-  // Each module of the asset server: fingerprinted, compressed with brotli, kept a year.
+  // Each module of the asset server: fingerprinted, compressed with brotli, kept a year. A module under
+  // 1 KB stays plain for every client, with no Vary. A compressed answer has no Content-Length: its length is NaN here.
   let modules = files.filter((file) => file.url.startsWith('/assets/') && /\.@[\w-]+\.[a-z]+$/.test(file.url))
   expect(modules.length).toBeGreaterThan(10)
   for (let href of preloads) expect(modules.map((module) => module.url), href).toContain(href)
   for (let module of modules) {
-    expect(module.encoding, module.url).toBe('br')
+    expect(module.encoding, module.url).toBe(module.length < 1024 ? undefined : 'br')
     expect(module.cache, module.url).toBe(IMMUTABLE)
-    expect(module.vary?.toLowerCase(), module.url).toContain('accept-encoding')
+    if (module.encoding) expect(module.vary?.toLowerCase(), module.url).toContain('accept-encoding')
   }
 
   // The page, the stylesheet and the scripts of public/assets/; theme.js is under 1 KB and stays plain.
