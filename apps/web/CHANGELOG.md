@@ -20,6 +20,22 @@ Each entry says, when it applies:
 - **GitHub App**: a new permission or event, which the owners of each installation must accept.
 - **Order**: whether the service or the runners go first. By default, the service goes first.
 
+## 0.2.3
+
+### Patch Changes
+
+- [#119](https://github.com/sakuga-software/kento/pull/119) [`6f1efae`](https://github.com/sakuga-software/kento/commit/6f1efae7bff05a8c5e9a8124c9030aabcecb0923) - The service signs in with better-auth 1.7.31, which fixes session cookies that stayed valid after an API key was deleted (SEC-70).
+
+- [#122](https://github.com/sakuga-software/kento/pull/122) [`e0a0a43`](https://github.com/sakuga-software/kento/commit/e0a0a43b268c58370a542df85b43455d2b85c8ce) - Review: a critical change whose access check uses no role of a user (a device, a subscription, a token) is no longer always capped at 3. The review names the principal of the check as the code names it, or gives the reason why no role applies, and the summary shows that reason. A reason does not count when the code checks roles of users. A score that a cap lowers now shows the score before the cap: "Confidence score: 3/5 (4/5 before the cap)" (KNT-217).
+
+- [#113](https://github.com/sakuga-software/kento/pull/113) [`0ce2b3b`](https://github.com/sakuga-software/kento/commit/0ce2b3b6e3e3a05dd721102d0f0f2077d9f9e054) - Runner: a review of a repository with SHA-256 objects works. Before, each review of such a repository failed on the clone with "couldn't find remote ref".
+
+- [#106](https://github.com/sakuga-software/kento/pull/106) [`ce118fe`](https://github.com/sakuga-software/kento/commit/ce118fe690c78feb3dce3814c76b110e00e09087) - Settings: one save bar for the cost cap, the default values and the trusted bots. It lists the unsaved changes, saves them in one version, and keeps a level that you did not change on the value of Kentō. The provider, the model and the fallback of each level are in one table. The health of the GitHub App has its own screen, /settings/app, with its state on a card of the settings.
+
+- [#114](https://github.com/sakuga-software/kento/pull/114) [`f02941f`](https://github.com/sakuga-software/kento/commit/f02941f65de29718c63443c43b70fc9974b6977e) - Review: a critical change whose files have parentheses, brackets or spaces in their path (`app/(group)/actions.ts`, `app/[id]/page.tsx`, `app/my file.ts`) is no longer capped at 3. Before, "Paths checked" marked these files "(not in the diff)", even when the review named them. A file name out of ASCII no longer fails the review.
+
+- [#105](https://github.com/sakuga-software/kento/pull/105) [`95f056f`](https://github.com/sakuga-software/kento/commit/95f056f50f2e052e0edcde00adb9134d36bbe7ed) - The dashboard gets a period (today, 7 days or 30 days) for its numbers of reviews and failures, the failures are counted out of the jobs, runners and keys of the period, and "All reviews" lists every review by pages. The screen of a pull request shows a seal for each pass of the last review, and the hover of a case of the sheet gives the commit of its review.
+
 ## 0.2.2
 
 ### Patch Changes
