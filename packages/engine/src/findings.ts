@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import type { CheckResult, Checked, CriticalArea, Criticality } from './critical.ts';
 import type { Step } from './timing.ts';
 import { areasText } from './critical.ts';
-
-export { isCriticalArea } from './critical.ts';
 import { diffPath, git } from './git.ts';
 import { CATEGORIES, SEVERITIES, type Category, type CostSource, type Level, type Severity } from '../../protocol/src/index.ts';
+
+export { isCriticalArea } from './critical.ts';
 
 // A finding blocks the merge at this severity and confidence.
 export const BLOCKING_SEVERITIES = new Set(['critical', 'major']);
