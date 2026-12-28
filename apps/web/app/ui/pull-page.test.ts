@@ -384,7 +384,8 @@ describe('the screen of a pull request', () => {
     assert.match(html, /data-label="same as R1 · ccccccc"/)
     assert.match(html, /data-label="not published · eeeeeee"/)
     assert.match(html, /1 finding · R1 to R2/)
-    assert.doesNotMatch(html, /R4|R5/)
+    // A word boundary: the random nonce of the page can hold "R4" or "R5" inside a word.
+    assert.doesNotMatch(html, /\bR[45]\b/)
   })
 
   it('starts again at the first page for a cursor that it cannot read', async () => {

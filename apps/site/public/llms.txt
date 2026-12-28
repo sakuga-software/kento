@@ -1,0 +1,19 @@
+# Kentō
+
+> Kentō is an open-source (AGPL-3.0) AI code reviewer for GitHub pull requests. You host it yourself: a GitHub App, a web service with Postgres, and runners on your own servers, with your own model key. It tracks each finding from push to merge, and a finding you reject stays rejected on the next push.
+
+The source is at https://github.com/sakuga-software/kento.
+
+## Docs
+
+- [Quickstart](https://kento-review.com/docs/quickstart/): create a GitHub App, start the service, Postgres and a runner with Docker Compose, add a model key, and get the first review.
+- [Findings and the score](https://kento-review.com/docs/findings/): the parts of a finding, the P0 to P2 priorities, the 1 to 5 score, and how a finding moves from push to merge.
+- [What leaves your network](https://kento-review.com/docs/security/): each call between GitHub, the service, a runner and the model provider, and what Kentō keeps.
+- [How we test prompt changes](https://kento-review.com/docs/benchmark/): the bench that measures each change to the review, before and after.
+
+## Comparisons
+
+- [Kentō compared with other AI reviewers](https://kento-review.com/compare/): CodeRabbit, Cursor Bugbot, GitHub Copilot code review, Greptile and PR-Agent.
+- [Kentō vs CodeRabbit](https://kento-review.com/compare/coderabbit/)
+- [Kentō vs Cursor Bugbot](https://kento-review.com/compare/cursor-bugbot/)
+- [Kentō vs PR-Agent](https://kento-review.com/compare/pr-agent/)

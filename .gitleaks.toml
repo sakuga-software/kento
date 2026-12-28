@@ -26,4 +26,7 @@ regexes = [
   # apps/web/app/providers/enterprise.test.ts and packages/engine/test/enterprise-presets.test.ts
   # (KNT-206): the keys of the tests of the Azure and Bedrock presets, fake.
   '''^(the-key-of-the-test-0123456789|bedrock-api-key-1234)$''',
+  # .github/workflows/indexnow.yml and apps/site/public: the IndexNow key of kento-review.com. It is
+  # public: IndexNow reads it on the site to check the sender.
+  '''^2c70e1d0dffe644953e669f9edd4b6cf$''',
 ]

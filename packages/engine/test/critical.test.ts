@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { changedFiles, criticality, criticalSection, diffCriticality, isRealRole, namesChecks, type ChangedFile, type CheckContext, type CheckResult } from '../src/critical.ts';
-import { deeperReview, score, verdict, type Answer, type CriticalReview } from '../src/findings.ts';
+import { deeperReview, hunkLines, score, verdict, type Answer, type CriticalReview } from '../src/findings.ts';
 import { levelConfig, reviewInPasses, reviewPullRequest } from '../src/index.ts';
 import { BASE_PASSES } from '../src/passes.ts';
-import { criticalReview, withCriticalText } from '../src/review.ts';
+import { criticalReview, humanReviewOf, withCriticalText } from '../src/review.ts';
 import { PROMPT_FILES } from '../src/reuse.ts';
 
 // KNT-154. A change of authentication, access control, CI, the supply chain, secrets, webhooks,
@@ -239,6 +239,37 @@ test('a review cannot lift the cap with a file out of the diff, a sentence, or a
   assert.equal(isRealRole('user who is not a member'), true, 'a role that holds "not" further on');
 });
 
+// KNT-215. A path can hold the characters that end a token in a sentence: the parentheses of a route
+// group, the brackets and the `$` of a parameter, a space.
+const odd: CheckContext = {
+  files: new Set(['app/(group)/feature/actions.ts', 'app/(group)/old/actions.ts', 'app/routes/[id]/page.tsx', 'app/routes/projects.$id.tsx', 'app/my folder/file name.ts', 'README.md']),
+  texts: [''],
+};
+
+test('a file of the diff with parentheses, brackets, a $ or a space in its path counts', () => {
+  const named = (path: string) => namesChecks({ paths: [path], roles: ['admin'] }, odd);
+  for (const path of [
+    'app/(group)/feature/actions.ts',
+    'app/(group)/old/actions.ts',
+    'app/(group)/feature/actions.ts#L12-L14',
+    'app/(group)/feature/actions.ts:12',
+    'b/app/(group)/feature/actions.ts',
+    'The guard of `app/(group)/feature/actions.ts`, line 4.',
+    'The guard (app/(group)/feature/actions.ts) refuses a member.',
+    'app/routes/[id]/page.tsx',
+    '[app/routes/[id]/page.tsx](https://example.com/x)',
+    'app/routes/projects.$id.tsx',
+    'app/my folder/file name.ts',
+    'app/my folder/file name.ts: the check of the role',
+  ]) {
+    assert.deepEqual({ path, ...named(path) }, { path, checked: true, paths: [path], others: [], roles: ['admin'], noRole: null, missing: [] });
+  }
+  // A whole path only: a path that holds a file of the diff, or a part of one, is no file of the diff.
+  for (const path of ['docs/README.md', 'README.md.bak', 'app/(group)/feature', 'other/app/(group)/feature/actions.ts', '(group)/feature/actions.ts', 'app/(group)/feature/actions.tsx', 'app/my folder/file']) {
+    assert.deepEqual({ path, missing: named(path).missing }, { path, missing: ['paths'] });
+  }
+});
+
 const critical = { areas: ['access' as const], files: [{ path: 'app/routes/members.ts', area: 'access' as const }] };
 const review = (paths: string[], roles: string[], level: 'lite' | 'balanced' = 'balanced'): CriticalReview => criticalReview(critical, context, { checked: { paths, roles } }, level);
 const answer = (extra: Partial<Answer> = {}): Answer => ({
@@ -253,12 +284,18 @@ const answer = (extra: Partial<Answer> = {}): Answer => ({
 });
 const lines = new Map<string, Set<number>>();
 
-test('a critical answer at 5 that names no checked path scores 3, and does not approve', () => {
+test('KNT-218. a critical answer at 5 that names no checked path keeps its score, asks for a person, and does not approve', () => {
   const unchecked = answer({ critical: review([], []) });
-  assert.equal(score(unchecked, lines), 3);
+  assert.equal(score(unchecked, lines), 5);
   assert.equal(verdict(unchecked, lines, 'balanced'), 'COMMENT');
+  assert.deepEqual(humanReviewOf(review([], [])), { areas: ['access'], files: ['app/routes/members.ts'], missing: ['paths', 'roles'] });
+  // The web rebuilds the answer with `humanReview` and no `critical`: it does not approve either.
+  assert.equal(verdict(answer({ humanReview: humanReviewOf(review([], [])) }), lines, 'balanced'), 'COMMENT');
   const gamed = answer({ critical: review(['README.md'], ['none']) });
-  assert.equal(score(gamed, lines), 3, 'README.md and none stay capped');
+  assert.equal(verdict(gamed, lines, 'balanced'), 'COMMENT', 'README.md and none do not count');
+  assert.deepEqual(humanReviewOf(review(['README.md'], ['none']))?.missing, ['paths', 'roles']);
+  assert.deepEqual(humanReviewOf(review(['app/routes/members.ts'], ['none']))?.missing, ['roles']);
+  assert.equal(humanReviewOf(review(['app/routes/members.ts'], ['admin'])), null);
   const checked = answer({ critical: review(['app/routes/members.ts'], ['admin']) });
   assert.equal(score(checked, lines), 5);
   assert.equal(verdict(checked, lines, 'balanced'), 'APPROVE');
@@ -267,15 +304,42 @@ test('a critical answer at 5 that names no checked path scores 3, and does not a
   assert.equal(score(answer({ critical: null }), lines), 5);
 });
 
-test('a lite review of a critical change scores 3 at most and recommends a deeper one', () => {
+test('a lite review of a critical change recommends a deeper one and does not approve', () => {
   const lite = answer({ critical: review(['app/routes/members.ts'], ['admin'], 'lite') });
-  assert.equal(score(lite, lines), 3, 'even when it names its checks');
+  assert.equal(score(lite, lines), 5);
+  assert.equal(humanReviewOf(review([], [], 'lite')), null, 'the deeper review says why');
   assert.match(deeperReview(lite, 'lite') ?? '', /changes access control, and a lite review does not check every route, role and permission/);
   assert.equal(verdict(lite, lines, 'lite'), 'COMMENT');
   assert.equal(deeperReview(answer({ critical: review(['app/routes/members.ts'], ['admin']) }), 'balanced'), null, 'only a lite review recommends one');
   assert.equal(deeperReview(answer(), 'lite'), null);
   // The reason of the model wins.
   assert.equal(deeperReview({ ...lite, deeper_review: { recommended: true, reason: 'Check the role route.' } }, 'lite'), 'Check the role route.');
+});
+
+test('KNT-217. a check with no user role lifts the cap with its principal or a reason; a placeholder does not', () => {
+  const gateway: CheckContext = { files: context.files, texts: ['const session = sessions.get(device.id)'] };
+  const check = (no_role: string, roles: string[] = [], at: CheckContext = gateway) =>
+    criticalReview(critical, at, { checked: { paths: ['app/routes/members.ts'], roles, no_role } }, 'balanced');
+  const why = 'The gateway checks `device.id` and its subscription, and the app has no user role.';
+  const reasoned = check(why);
+  assert.equal(reasoned.capped, false);
+  assert.equal(reasoned.checks.noRole, why);
+  assert.match(withCriticalText(answer(), reasoned).summary, /No role applies: The gateway checks `device\.id` and its subscription, and the app has no user role\./);
+  // A placeholder, a short text, or a sentence that names no code of the change keeps the cap.
+  for (const placeholder of ['none', 'n/a', 'not applicable', '', '   ', 'no role here', 'no role is needed here', 'The check uses `tenantId`, which the change does not hold.']) {
+    assert.equal(check(placeholder).capped, true, placeholder);
+  }
+  // A reason does not replace the path.
+  assert.equal(criticalReview(critical, gateway, { checked: { paths: [], roles: [], no_role: why } }, 'balanced').capped, true);
+  // Code that checks roles of users: a reason does not lift the cap. A word in a comment is no check.
+  for (const code of ["if (member.role === 'admin') return;", 'if (!user.roles.includes(required)) throw forbidden()', 'if (membership.type !== owner) return', 'if (!canEdit(project)) return', "token.scopes.includes('write')"]) {
+    assert.equal(check(why, [], { files: context.files, texts: [...gateway.texts, code] }).capped, true, code);
+  }
+  assert.equal(check(why, [], { files: context.files, texts: [...gateway.texts, '/** The role of the gateway can write this column only. */'] }).capped, false);
+  // A principal that the code names is a role: `device` in the changed lines.
+  assert.equal(check('', ['device']).capped, false);
+  // A real role wins: the reason is not shown.
+  assert.equal(check(why, ['admin']).checks.noRole, null);
 });
 
 test('one pass must name both a path and a role: a path of one pass and a role of another do not count', () => {
@@ -285,21 +349,21 @@ test('one pass must name both a path and a role: a path of one pass and a role o
   assert.equal(one.capped, false);
 });
 
-test('the text of a capped critical change: no "low risk", what is missing, and the paths not in the diff', () => {
+test('the text of a critical change that the review did not verify: no "low risk", and the paths not in the diff', () => {
+  // KNT-218. The note of human review names the areas: the risk does not repeat them.
   const both = withCriticalText(answer({ risk: 'Low risk. The role route has no lock.' }), review([], []));
-  assert.equal(both.risk, 'Critical change (access control). The role route has no lock.');
-  assert.match(both.summary, /The review named no file of the diff and no role that it checked, so the score of this critical change is 3 at most\./);
+  assert.equal(both.risk, 'The role route has no lock.');
+  assert.doesNotMatch(both.summary, /3 at most/);
   const warning = withCriticalText(answer({ risk: 'Low risk. Not safe to merge without a check of the role route.' }), review([], []));
-  assert.equal(warning.risk, 'Critical change (access control). Not safe to merge without a check of the role route.', 'a warning stays');
+  assert.equal(warning.risk, 'Not safe to merge without a check of the role route.', 'a warning stays');
   const safe = withCriticalText(answer({ risk: 'Safe to merge.' }), review([], []));
-  assert.equal(safe.risk, 'Critical change (access control). It needs a review that names the paths and the roles that it checked.');
+  assert.equal(safe.risk, '', 'the note of human review names the areas');
   const paths = withCriticalText(answer(), review(['README.md'], ['admin']));
-  assert.match(paths.summary, /Paths checked: `README\.md` \(not in the diff\)\. Roles checked: `admin`\. The review named no file of the diff, route or library endpoint of the change that it checked/);
+  assert.match(paths.summary, /Paths checked: `README\.md` \(not in the diff\)\. Roles checked: `admin`\.$/);
   const roles = withCriticalText(answer(), review(['app/routes/members.ts'], ['none']));
-  assert.match(roles.summary, /Paths checked: `app\/routes\/members\.ts`\. The review named no role \(a placeholder such as "none" or "all" is none\) that it checked/);
+  assert.match(roles.summary, /Paths checked: `app\/routes\/members\.ts`\.$/);
   const lite = withCriticalText(answer(), review(['app/routes/members.ts'], ['admin'], 'lite'));
-  assert.match(lite.summary, /A lite review of a critical change scores 3 at most\./);
-  assert.doesNotMatch(lite.risk, /Low risk/);
+  assert.equal(lite.risk, 'Critical change (access control).');
   // Not capped: the risk of the model stays.
   const ok = withCriticalText(answer({ risk: 'Low risk.' }), review(['app/routes/members.ts', 'README.md'], ['admin']));
   assert.equal(ok.risk, 'Critical change (access control). Low risk.');
@@ -324,6 +388,8 @@ let head = '';
 let copyHead = '';
 let pushed = '';
 let moveHead = '';
+let oddBase = '';
+let oddHead = '';
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -359,6 +425,29 @@ before(() => {
   write('db/report.sql', 'SELECT id FROM orders;\n');
   git('commit', '-q', '-am', 'refactor: move the check');
   moveHead = git('rev-parse', 'HEAD');
+  // KNT-215. A route group, a parameter, a space, a name out of ASCII: a deleted, a changed and a
+  // moved file.
+  git('checkout', '-q', '-b', 'odd-base', base);
+  write('app/(group)/feature/actions.ts', "export function save(member: { role: string }) {\n  if (member.role !== 'owner') throw new Error('no');\n}\n");
+  write('app/(group)/old/actions.ts', 'export const old = 1;\n');
+  write('app/routes/[id]/page.tsx', 'export const page = 1;\n');
+  write('app/routes/projects.$id.tsx', 'export const project = 1;\n');
+  write('app/my folder/file name.ts', 'export const name = 1;\n');
+  write('app/café.ts', 'export const cafe = 1;\n');
+  write('app/move me.ts', 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'odd paths');
+  oddBase = git('rev-parse', 'HEAD');
+  git('checkout', '-q', '-b', 'odd');
+  write('app/(group)/feature/actions.ts', "export function save(member: { role: string }) {\n  if (member.role !== 'admin') throw new Error('no');\n}\n");
+  git('rm', '-q', 'app/(group)/old/actions.ts');
+  write('app/routes/[id]/page.tsx', 'export const page = 2;\n');
+  write('app/routes/projects.$id.tsx', 'export const project = 2;\n');
+  write('app/my folder/file name.ts', 'export const name = 2;\n');
+  write('app/café.ts', 'export const cafe = 2;\n');
+  git('mv', 'app/move me.ts', 'app/moved é.ts');
+  git('commit', '-q', '-am', 'feat: admins only');
+  oddHead = git('rev-parse', 'HEAD');
 });
 
 after(() => rmSync(repo, { recursive: true, force: true }));
@@ -376,19 +465,21 @@ function fakeModel(reply: Answer) {
 
 const input = (fetch: typeof globalThis.fetch, at = head, level: 'lite' | 'balanced' = 'balanced') => ({ repoDir: repo, base, head: at, level, apiKey: 'k', fetch, log: () => {} });
 
-test('the review of a critical change: the checklist in the pack, the cap, and the text of the risk and the summary', async () => {
+test('the review of a critical change: the checklist in the pack, the request for a person, and the text of the risk and the summary', async () => {
   const model = fakeModel(answer({ checked: { paths: [], roles: [] } }));
   const result = await reviewPullRequest(input(model.fetch));
   assert.deepEqual(result.critical?.areas, ['access']);
   assert.equal(result.critical?.checked, false);
-  assert.equal(result.score, 3);
-  // KNT-212. The score before the caps, and the cap that a rescore keeps.
-  assert.deepEqual({ rawScore: result.rawScore, scoreCap: result.scoreCap }, { rawScore: 5, scoreCap: 3 });
+  // KNT-218. The score of the model, no cap, and no approval.
+  assert.equal(result.score, 5);
+  assert.deepEqual({ rawScore: result.rawScore, scoreCap: result.scoreCap }, { rawScore: 5, scoreCap: null });
   assert.equal(result.verdict, 'COMMENT');
+  assert.deepEqual(result.humanReview, { areas: ['access'], files: ['app/routes/members.ts'], missing: ['paths', 'roles'] });
+  assert.deepEqual(result.answer.humanReview, result.humanReview);
   assert.match(model.messages[0]!, /# Critical change/);
   assert.match(model.messages[0]!, /access: `app\/routes\/members\.ts`/);
-  assert.equal(result.answer.risk, 'Critical change (access control). It needs a review that names the paths and the roles that it checked.');
-  assert.match(result.answer.summary, /named no file of the diff and no role that it checked, so the score of this critical change is 3 at most/);
+  assert.equal(result.answer.risk, '');
+  assert.doesNotMatch(result.answer.summary, /3 at most/);
 
   const named = fakeModel(answer({ checked: { paths: ['app/routes/members.ts'], roles: ['owner', 'admin'] } }));
   const checked = await reviewPullRequest(input(named.fetch));
@@ -396,15 +487,18 @@ test('the review of a critical change: the checklist in the pack, the cap, and t
   assert.equal(checked.score, 5);
   assert.deepEqual({ rawScore: checked.rawScore, scoreCap: checked.scoreCap }, { rawScore: 5, scoreCap: null });
   assert.equal(checked.verdict, 'APPROVE');
+  assert.equal(checked.humanReview, null);
   assert.match(checked.answer.summary, /Paths checked: `app\/routes\/members\.ts`\. Roles checked: `owner`, `admin`\./);
 
   const lite = await reviewPullRequest(input(named.fetch, head, 'lite'));
   assert.match(lite.deeperReview ?? '', /changes access control/);
-  assert.equal(lite.score, 3, 'a lite review of a critical change');
+  assert.equal(lite.verdict, 'COMMENT', 'a lite review of a critical change');
+  assert.equal(lite.humanReview, null, 'the deeper review says why');
 
-  // A file of the head that is not in the diff, and a placeholder role, do not lift the cap.
+  // A file of the head that is not in the diff, and a placeholder role, do not count.
   const gamed = await reviewPullRequest(input(fakeModel(answer({ checked: { paths: ['app/components/Header.tsx'], roles: ['none'] } })).fetch));
-  assert.equal(gamed.score, 3);
+  assert.equal(gamed.verdict, 'COMMENT');
+  assert.deepEqual(gamed.humanReview?.missing, ['paths', 'roles']);
   assert.deepEqual(gamed.critical?.checks.missing, ['paths', 'roles']);
 });
 
@@ -416,16 +510,38 @@ test('the diff of a move: the old path of a pure rename counts, and a removed SQ
 });
 
 
-test('an incremental review of a critical change keeps the cap, the checklist and the text', async () => {
+const ODD_PATHS = ['app/(group)/feature/actions.ts', 'app/(group)/old/actions.ts', 'app/routes/[id]/page.tsx', 'app/routes/projects.$id.tsx', 'app/my folder/file name.ts', 'app/café.ts', 'app/moved é.ts'];
+
+test('the diff of odd paths: a route group, a parameter, a space, a name out of ASCII, a deleted and a moved file', () => {
+  const changed = changedFiles(repo, oddBase, oddHead);
+  assert.deepEqual(changed.map((f) => f.path).sort(), [...ODD_PATHS].sort());
+  assert.equal(changed.find((f) => f.path === 'app/moved é.ts')?.from, 'app/move me.ts');
+  assert.deepEqual(changed.find((f) => f.path === 'app/(group)/old/actions.ts')?.removed, ['export const old = 1;']);
+  assert.deepEqual(changed.find((f) => f.path === 'app/café.ts'), { path: 'app/café.ts', added: ['export const cafe = 2;'], removed: ['export const cafe = 1;'] });
+  // The anchors of the findings read the same paths. A deleted file and a pure rename have no line at the head.
+  assert.deepEqual([...hunkLines(repo, oddBase, oddHead).keys()].sort(), ODD_PATHS.filter((p) => p !== 'app/(group)/old/actions.ts' && p !== 'app/moved é.ts').sort());
+});
+
+test('the review of a critical change with a route group and a deleted file: the files of the diff are checked, no cap', async () => {
+  const named = fakeModel(answer({ checked: { paths: [...ODD_PATHS, 'app/move me.ts'], roles: ['admin'] } }));
+  const result = await reviewPullRequest({ ...input(named.fetch), base: oddBase, head: oddHead });
+  assert.deepEqual(result.critical?.areas, ['access']);
+  assert.deepEqual(result.critical?.checks.others, []);
+  assert.equal(result.critical?.checked, true);
+  assert.equal(result.score, 5);
+  assert.doesNotMatch(result.answer.summary, /not in the diff|3 at most/);
+  assert.match(result.answer.summary, /Paths checked: `app\/\(group\)\/feature\/actions\.ts`, `app\/\(group\)\/old\/actions\.ts`, /);
+});
+
+test('an incremental review of a critical change keeps the request for a person, the checklist and the text', async () => {
   const model = fakeModel(answer({ checked: { paths: [], roles: [] } }));
   const delta = { since: head, score: 5, findings: [], settled: [] };
   const result = await reviewPullRequest({ ...input(model.fetch, pushed), delta });
   assert.ok(result.delta, 'an incremental review');
   assert.deepEqual(result.answer.critical?.areas, ['access']);
-  assert.equal(result.score, 3, 'the floor of the last review does not lift the cap');
-  assert.equal(result.verdict, 'COMMENT');
+  assert.equal(result.verdict, 'COMMENT', 'the floor of the last review does not approve it');
+  assert.deepEqual(result.humanReview?.areas, ['access']);
   assert.match(model.messages[0]!, /# Critical change/);
-  assert.match(result.answer.risk, /^Critical change \(access control\)\./);
   const lite = await reviewPullRequest({ ...input(model.fetch, pushed, 'lite'), delta });
   assert.match(lite.deeperReview ?? '', /changes access control/);
 });

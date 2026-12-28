@@ -165,7 +165,9 @@ function fileAt(repo: string, head: string, path: string, cache: Map<string, str
 function grep(repo: string, head: string, args: string[], globs = SOURCE_GLOBS): { path: string; line: number; text: string }[] {
   let out = '';
   try {
-    out = git(repo, 'grep', '-n', '-I', ...args, head, '--', ...globs);
+    // KNT-215. `-z` gives each path as it is: without it, git quotes a path out of ASCII
+    // (`"caf\303\251.ts"`), and `git show` of that text fails.
+    out = git(repo, 'grep', '-n', '-z', '-I', ...args, head, '--', ...globs);
   } catch {
     return [];
   }
@@ -173,8 +175,9 @@ function grep(repo: string, head: string, args: string[], globs = SOURCE_GLOBS):
     .split('\n')
     .filter(Boolean)
     .map((row) => {
-      const [, path, line, text] = /^[^:]+:([^:]+):(\d+):(.*)$/.exec(row) ?? [];
-      return { path, line: Number(line), text };
+      // `<head>:<path>\0<line>\0<text>`: the head is a commit, with no colon.
+      const [where = '', line, ...text] = row.split('\0');
+      return { path: where.slice(where.indexOf(':') + 1), line: Number(line), text: text.join('\0') };
     })
     .filter((m) => m.path && !TEST_FILE.test(m.path));
 }

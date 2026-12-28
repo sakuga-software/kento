@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { findingKey, type Answer, type Finding, type Usage } from '../src/index.ts';
-import { suggestionRange, type Anchors } from '../src/findings.ts';
-import { descriptionBlock, fileCommentBody, icon, inlineBody, reviewBody, shortId, toCheck, variantReplyBody, withBlock, withBlockScore, type Icons } from '../src/render.ts';
+import { suggestionRange, verdict, type Anchors } from '../src/findings.ts';
+import { descriptionBlock, fileCommentBody, humanReviewNote, icon, inlineBody, reviewBody, shortId, toCheck, variantReplyBody, withBlock, withBlockScore, type Icons } from '../src/render.ts';
 import { LEVEL_COST_CENTS, levelCost } from '../src/levels.ts';
 
 const finding: Finding = {
@@ -273,4 +273,43 @@ test('KNT-212. a rescore changes the score of the block of its head: the text an
   assert.match(withBlockScore(withBlock('', descriptionBlock(answer, [], [], 0, usage, anchors, { ...context, poster: undefined })), head, 3)!, /^<h2>Sakuga Review · Confidence score: 3\/5<\/h2>$/m);
   assert.equal(withBlockScore(body, '2'.repeat(40), 4), null, 'the block of another head');
   assert.equal(withBlockScore('No block.', head, 4), null);
+});
+
+test('KNT-218. a critical change that the review did not verify: the score of the model, and a note that a person must review it', () => {
+  const head = '1'.repeat(40);
+  const context = { count: 1, head, subject: 'feat(api): check the access', commitUrl: `https://github.com/o/n/commit/${head}`, level: 'balanced' as const, poster: kento };
+  const held = {
+    ...answer,
+    confidence_score: 4,
+    findings: [],
+    humanReview: { areas: ['auth', 'access'], files: ['src/auth/session.ts', 'src/auth/guard.ts', 'a.ts', 'b.ts', 'c.ts'], missing: ['roles'] },
+  } as Answer;
+  const note =
+    '**A person must review this pull request, so Kentō does not approve it.** It changes authentication and access control ' +
+    '(`src/auth/session.ts`, `src/auth/guard.ts`, `a.ts` and 2 more), and the review did not name the user role that it checked, or why no role applies.';
+  const body = reviewBody(held, anchors, 'balanced', usage, kento);
+  assert.match(body, /^\*\*Confidence score: 4\/5\*\* · [^\n]*Review by a person required · /m);
+  assert.ok(body.includes(note), body);
+  assert.doesNotMatch(body, /before the cap/);
+  assert.equal(verdict(held, anchors, 'balanced'), 'COMMENT');
+  const block = withBlock('', descriptionBlock(held, [], [], 0, usage, anchors, context));
+  assert.ok(block.includes(`<h2>Kentō · Confidence score: 4/5 ${picture('gauge-4', '4/5', 26)}</h2>`));
+  assert.ok(block.includes(note));
+  // What the review did not name.
+  const paths = humanReviewNote({ areas: ['ci'], files: ['.github/workflows/ci.yml'], missing: ['paths'] });
+  assert.match(paths, /It changes CI \(`\.github\/workflows\/ci\.yml`\), and the review did not name the files, routes or endpoints that it checked\.$/);
+  assert.match(paths, /so Sakuga Review does not approve it/);
+  assert.match(humanReviewNote({ areas: ['ci'], files: ['x.yml'], missing: ['paths', 'roles'] }, kento), /did not name the files and the roles that it checked\.$/);
+  // No note without the field.
+  assert.doesNotMatch(reviewBody({ ...held, humanReview: null }, anchors, 'balanced', usage, kento), /A person must review|by a person/);
+  // A risk with nothing more than the areas is empty: no separator.
+  assert.match(reviewBody({ ...held, risk: '' }, anchors, 'balanced', usage, kento), /^\*\*Confidence score: 4\/5\*\* · [^\n]*Review by a person required\n/m);
+  assert.doesNotMatch(withBlock('', descriptionBlock({ ...held, risk: '' }, [], [], 0, usage, anchors, context)), /<\/h2>\n\n\n/);
+  // A rescore changes the score and keeps the note. A block of an earlier release loses its note of the cap.
+  const lowered = withBlockScore(block, head, 2)!;
+  assert.ok(lowered.includes(`Confidence score: 2/5 ${picture('gauge-2', '2/5', 26)}`));
+  assert.ok(lowered.includes(note));
+  const old = block.replace('Confidence score: 4/5 ', 'Confidence score: 3/5 (4/5 before the cap) ');
+  assert.ok(withBlockScore(old, head, 3)!.includes(`<h2>Kentō · Confidence score: 3/5 ${picture('gauge-3', '3/5', 26)}</h2>`));
+  assert.doesNotMatch(withBlockScore(old, head, 3)!, /before the cap/);
 });
