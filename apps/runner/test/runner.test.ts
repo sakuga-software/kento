@@ -178,6 +178,35 @@ test('a job: clone, review by the engine with the stub model, result to the serv
   assertNoSecretInLogs();
 });
 
+test('KNT-214. a job on a repository with SHA-256 objects: clone, review, result to the service', async () => {
+  const repo = mkdtempSync(join(root, 'sha256-'));
+  git(repo, 'init', '-q', '-b', 'main', '--object-format=sha256');
+  git(repo, 'config', 'user.email', 'test@example.com');
+  git(repo, 'config', 'user.name', 'Test');
+  git(repo, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  writeFileSync(join(repo, 'sum.ts'), 'export function sum(a: number, b: number) {\n  return a + b;\n}\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'base');
+  const mergeBase = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', 'pr');
+  writeFileSync(join(repo, 'sum.ts'), 'export function sum(a: number, b: number) {\n  return a - b;\n}\n');
+  git(repo, 'commit', '-q', '-am', 'fix: sum');
+  const headSha = git(repo, 'rev-parse', 'HEAD');
+  assert.equal(headSha.length, 64);
+
+  const { api, results } = fakeApi();
+  const sha256Job = job({ provider: { kind: 'openrouter', apiKey: SERVICE_KEY }, pullRequest: { number: 28, headSha, baseRef: 'main' } });
+  const outcome = await runJob(sha256Job, { ...deps(api, stubModel().fetch), cloneUrl: () => `file://${repo}` });
+
+  assert.equal(outcome, 'done');
+  const result = results[0]!;
+  assert.equal(result.outcome, 'done', result.outcome === 'failed' ? result.reason : undefined);
+  if (result.outcome !== 'done') return;
+  assert.equal(result.review.head, headSha);
+  assert.equal(result.review.base, mergeBase);
+  assert.equal(result.review.findings[0]!.anchor, 2);
+});
+
 test('the key of the runner comes before the key of the job, and no key fails the job', async () => {
   const model = stubModel();
   const one = fakeApi();
@@ -690,7 +719,7 @@ test('the runner claims both kinds of job', async () => {
     },
   };
   await runLoop(api, deps(fake.api, stubModel().fetch, RUNNER_KEY), stop.signal);
-  assert.deepEqual(claims[0], { hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score'], ownProvider: 'openrouter' });
+  assert.deepEqual(claims[0], { hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score', 'human-review'], ownProvider: 'openrouter' });
 });
 
 // --- providers (REV-11) ------------------------------------------------------------------------
@@ -889,7 +918,7 @@ test('the loop says what it can read and which provider it holds', async () => {
   };
   const model = stubModel();
   await runLoop(api, { ...deps(fakeApi().api, model.fetch), config: { workDir: join(root, 'work'), provider: { kind: 'ollama', baseUrl: undefined, apiKey: null, own: 'ollama' } } }, controller.signal);
-  assert.deepEqual(bodies[0], { hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score'], ownProvider: 'ollama' });
+  assert.deepEqual(bodies[0], { hasProviderKey: true, kinds: ['review', 'resolve', 'rescore'], features: ['providers', 'models', 'rules', 'threads', 'reuse', 'rejected', 'delta', 'rejected-severity', 'earlier', 'reviewed', 'refuted', 'patch', 'questions', 'moved', 'fallback-provider', 'reverses', 'raw-score', 'human-review'], ownProvider: 'ollama' });
 });
 
 // --- models of the config of the repository (REV-12) -------------------------------------------

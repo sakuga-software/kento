@@ -7,3 +7,6 @@ packages:
 # its postinstall script only checks it, so it does not run.
 allowBuilds:
   esbuild: false
+
+# A version must be 7 days old before an install takes it (SEC-70).
+minimumReleaseAge: 10080

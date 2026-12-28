@@ -13,8 +13,10 @@ import {
   type Anchors,
   type Answer,
   type Finding,
+  type HumanReview,
   type Usage,
 } from './findings.ts';
+import { areasText } from './critical.ts';
 import type { Level } from '../../protocol/src/index.ts';
 import { levelCost } from './levels.ts';
 import { shownRisk } from './risk.ts';
@@ -230,6 +232,24 @@ export type Poster = { by: string; handle: string; icons: Icons };
 // The name and the command of the Action (review/sakuga-review.ts), which gives no poster.
 const ACTION = { name: 'Sakuga Review', command: '@sakuga-review review' };
 
+/** The most files of a critical change that the note of human review names. */
+const HUMAN_REVIEW_FILES = 3;
+
+/** KNT-218. The note of a critical change that the review did not verify: a person must review it. */
+export function humanReviewNote(review: HumanReview, poster?: Poster): string {
+  const quote = (path: string) => `\`${path.replace(/`/g, "'")}\``;
+  const more = review.files.length - HUMAN_REVIEW_FILES;
+  const files = review.files.slice(0, HUMAN_REVIEW_FILES).map(quote).join(', ') + (more > 0 ? ` and ${more} more` : '');
+  const what =
+    review.missing.length === 2
+      ? 'the files and the roles that it checked'
+      : review.missing[0] === 'paths'
+        ? 'the files, routes or endpoints that it checked'
+        : 'the user role that it checked, or why no role applies';
+  const head = `**A person must review this pull request, so ${poster?.by ?? ACTION.name} does not approve it.**`;
+  return withIcon('warning', poster?.icons ?? 'emoji', `${head} It changes ${areasText(review.areas)} (${files}), and the review did not name ${what}.`);
+}
+
 function deeperReviewNote(reason: string, poster?: Poster): string {
   const command = poster?.handle ?? ACTION.command;
   return (
@@ -250,13 +270,15 @@ export function toCheck(answer: Answer, lines: Anchors, raised: boolean): number
  * The head of a review, in this order:
  * 1. a finding blocks: `N blocking issues`;
  * 2. else a P0 or P1 asks a person to look (`toCheck`): `N issues to check`;
- * 3. else `Nothing blocking`, also with P2 findings.
+ * 3. else a critical change that the review did not verify (KNT-218): `Review by a person required`;
+ * 4. else `Nothing blocking`, also with P2 findings.
  */
 function reviewHead(answer: Answer, lines: Anchors, raised: boolean, icons: Icons): string {
   const blocking = answer.findings.filter((f) => isBlocking(f, lines)).length;
   if (blocking) return withIcon('blocking', icons, `${blocking} blocking issue${blocking === 1 ? '' : 's'}`);
   const checks = toCheck(answer, lines, raised);
   if (checks) return withIcon('warning', icons, `${checks} issue${checks === 1 ? '' : 's'} to check`);
+  if (answer.humanReview) return withIcon('warning', icons, 'Review by a person required');
   return withIcon('ok', icons, 'Nothing blocking');
 }
 
@@ -266,7 +288,8 @@ export function reviewBody(answer: Answer, lines: Anchors, level: Level, usage: 
   const deeper = deeperReview(answer, level);
   const risk = shownRisk(answer.risk, answer.findings.filter((f) => isBlocking(f, lines)).length);
   return (
-    `${MARKER_SUMMARY}\n**Confidence score: ${score(answer, lines)}/5** · ${head} · ${risk}\n\n` +
+    `${MARKER_SUMMARY}\n**Confidence score: ${score(answer, lines)}/5** · ${head}${risk ? ` · ${risk}` : ''}\n\n` +
+    (answer.humanReview ? `${humanReviewNote(answer.humanReview, poster)}\n\n` : '') +
     (deeper ? `${deeperReviewNote(deeper, poster)}\n\n` : '') +
     `<sub>${costLine(level, usage, poster?.by)} · The summary, the diagram and the list of findings are at the end of the PR description.</sub>`
   );
@@ -310,7 +333,8 @@ export function descriptionBlock(
 ): string {
   const icons = context.poster?.icons ?? 'emoji';
   const risk = shownRisk(answer.risk, answer.findings.filter((f) => isBlocking(f, lines)).length);
-  const out = [BLOCK_START, '', '---', '', `<h2>${context.poster?.by ?? ACTION.name} · ${scoreTitle(score(answer, lines), icons)}</h2>`, '', risk, ''];
+  const out = [BLOCK_START, '', '---', '', `<h2>${context.poster?.by ?? ACTION.name} · ${scoreTitle(score(answer, lines), icons)}</h2>`, '', ...(risk ? [risk, ''] : [])];
+  if (answer.humanReview) out.push(humanReviewNote(answer.humanReview, context.poster), '');
   const deeper = deeperReview(answer, context.level);
   if (deeper) out.push(deeperReviewNote(deeper, context.poster), '');
   const item = ({ finding: f, url }: Link, i: number) => {
@@ -456,7 +480,8 @@ export function withBlockScore(body: string, head: string, value: number): strin
   if (!block.includes(`/commit/${head})`)) return null;
   const changed = block.replace(/<h2>[^\n]*<\/h2>/, (title) =>
     title
-      .replace(/Confidence score: [1-5]\/5/, `Confidence score: ${value}/5`)
+      // KNT-217. A block of an earlier release can hold the note "(N/5 before the cap)": a rescore drops it.
+      .replace(/Confidence score: [1-5]\/5(?: \([1-5]\/5 before the cap\))?/, `Confidence score: ${value}/5`)
       .replace(/gauge-[1-5]([-.])/g, `gauge-${value}$1`)
       .replace(/alt="[1-5]\/5"/, `alt="${value}/5"`),
   );

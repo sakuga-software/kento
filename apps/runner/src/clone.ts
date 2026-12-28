@@ -144,7 +144,9 @@ async function cloneOnce(options: { workDir: string; cloneUrl: string; headSha: 
   try {
     const { env } = options;
     const baseTracking = `refs/remotes/origin/${options.baseRef}`;
-    await run(repoDir, env, ['init', '--quiet', '--bare']);
+    // git reads the id of a commit in the other object format as the name of a ref.
+    const objectFormat = options.headSha.length === 64 ? 'sha256' : 'sha1';
+    await run(repoDir, env, ['init', '--quiet', '--bare', `--object-format=${objectFormat}`]);
     await run(repoDir, env, ['remote', 'add', 'origin', options.cloneUrl]);
     await run(repoDir, env, [
       'fetch',

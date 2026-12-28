@@ -43,6 +43,7 @@ the tests against Postgres, the tests of the screens in a browser, and the migra
 6. Add a changeset (see [Changesets](#changesets)).
 7. Sign off each commit (below).
 8. Open the pull request and fill in its template.
+   [Our guide to pull requests](https://github.com/sakuga-software/.github/blob/main/docs/pull-requests.md) says what goes in each section, and what counts as a proof.
 
 The title of a pull request becomes the message of the squashed commit. It follows
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), in English:
