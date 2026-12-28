@@ -78,6 +78,15 @@ test('a review drops a minor finding whose fix is "No change needed", and logs i
   assert.match(logs.join('\n'), /finding dropped, its fix says that no change is needed: list\.ts: A note on list\.ts/);
 });
 
+test('a review drops a minor finding whose fix says no change and gives its reasons, and logs it', async () => {
+  const logs: string[] = [];
+  const reasons = finding('list.ts', 'No change needed in practice: the caller checks the count first.');
+  const change = finding('save.ts', 'No change needed in practice, but the caller must check the count first.');
+  const result = await reviewPullRequest({ repoDir: repo, base, head: first, level: 'balanced', apiKey: 'k', fetch: model(answer([reasons, change])), log: (m) => logs.push(m) });
+  assert.deepEqual(result.findings.map((f) => f.path), ['save.ts']);
+  assert.match(logs.join('\n'), /finding dropped, its fix says that no change is needed: list\.ts: A note on list\.ts/);
+});
+
 test('the floor of a rule applies before the filter: a finding that the rule makes major stays', async () => {
   const rules = [{ id: 'r-1', scope: 'repo' as const, title: 'Each migration is reversible', text: 'Every migration has a way back.', paths: [], severityFloor: 'major' as const }];
   const asks = finding('list.ts', 'Please confirm that the migration is reversible.');
