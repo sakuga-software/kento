@@ -20,6 +20,7 @@ export const EMPTY_REPORT: PrecisionReport = {
   reasons: [],
   reasonCount: 0,
   unreasoned: 0,
+  kinds: [],
 }
 
 export function fakeFindingsScreenStore(

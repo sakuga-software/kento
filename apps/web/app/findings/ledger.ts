@@ -4,6 +4,7 @@ import type postgres from 'postgres'
 
 import { countsSql } from '../db/review-count.ts'
 import type { FindingEventDraft, StoredFinding } from './lifecycle.ts'
+import { rejectKindOf } from './reject-kind.ts'
 import { KENTO_ACTOR } from './store.ts'
 
 /** A finding to write: a new one (`id` null) or a change of a stored one, with its events. */
@@ -154,8 +155,9 @@ export function createFindingsLedger(sql: postgres.Sql, input: { repoId: string;
           // their random ids. `clock_timestamp()` keeps the order in which they are written.
           for (let event of entry.events) {
             await tx`
-              insert into finding_events (finding_id, review_id, type, actor, reason, created_at)
-              values (${id}, ${input.reviewId}, ${event.type}, ${event.actor}, ${event.reason ?? null}, clock_timestamp())`
+              insert into finding_events (finding_id, review_id, type, actor, reason, reject_kind, created_at)
+              values (${id}, ${input.reviewId}, ${event.type}, ${event.actor}, ${event.reason ?? null},
+                ${event.type === 'dismissed' ? rejectKindOf(event.reason) : null}, clock_timestamp())`
           }
         }
       })

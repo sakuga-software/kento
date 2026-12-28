@@ -6,6 +6,8 @@
 import { UUID } from '@kento-review/protocol'
 import type postgres from 'postgres'
 
+import { rejectKindOf } from './reject-kind.ts'
+
 export const FINDING_STATUSES = ['open', 'fixed', 'stale', 'dismissed', 'wontfix'] as const
 export type FindingStatus = (typeof FINDING_STATUSES)[number]
 
@@ -255,8 +257,8 @@ export async function setFindingStatus(
       where id = ${input.findingId}`
     let type: FindingEventType = input.status === 'open' ? 'reopened' : input.status
     await tx`
-      insert into finding_events (finding_id, type, actor, reason, source)
-      values (${input.findingId}, ${type}, ${input.actor}, ${reason}, ${input.source ?? null})`
+      insert into finding_events (finding_id, type, actor, reason, source, reject_kind)
+      values (${input.findingId}, ${type}, ${input.actor}, ${reason}, ${input.source ?? null}, ${type === 'dismissed' ? rejectKindOf(reason) : null})`
     return true
   })
   if (changed === null) return { outcome: 'not_found' }

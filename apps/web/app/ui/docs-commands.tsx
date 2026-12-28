@@ -134,11 +134,14 @@ function commands(): Command[] {
       next: (
         <>
           The next review reads the dismissed findings and their cause. It does not write them again until their file changes, and they no
-          longer count in the score.
+          longer count in the score. Kentō also keeps the kind of the reject, from the first words of the cause: <code>wrong</code> (no such
+          defect), <code>intended</code>, <code>accepted</code> (a real defect, the risk is accepted), <code>out-of-scope</code> (a real
+          defect, not for this PR), <code>no-change</code> (the finding asked for no change) or <code>duplicate</code>. Start the cause with
+          the kind to give it (<code>wrong: …</code>). The Findings page counts the dismissals by kind.
         </>
       ),
       examples: [
-        { code: mention('reject false positive: the schema validates the value (schema.ts:12)'), why: 'The fact that refutes the finding, with where to read it.' },
+        { code: mention('reject wrong: the schema validates the value (schema.ts:12)'), why: 'The fact that refutes the finding, with where to read it.' },
         { code: mention('reject accepted risk: the cache is per process, on purpose (doc in cache.ts)'), why: 'A choice made on purpose and already written down.' },
         { code: mention('reject #3cf454 same finding as the thread above, already refuted'), why: 'A finding that comes back in other words.' },
       ],

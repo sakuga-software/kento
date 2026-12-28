@@ -5,6 +5,7 @@
 // in the window: a finding fixed then opened again leaves the count until it closes again.
 import type postgres from 'postgres'
 
+import { isRejectKind, REJECT_KINDS, type RejectKind } from './reject-kind.ts'
 import { REASON_MAX } from './store.ts'
 
 /** The days of the window. */
@@ -41,6 +42,11 @@ export interface DismissReason {
   count: number
 }
 
+export interface KindCount {
+  kind: RejectKind
+  count: number
+}
+
 export interface PrecisionReport {
   org: Precision
   /** The repositories with a closed finding, the most closed first, at most `limit`. */
@@ -55,6 +61,8 @@ export interface PrecisionReport {
   reasonCount: number
   /** The findings dismissed in the window with no reason: no link, the list cannot filter on an empty reason. */
   unreasoned: number
+  /** KNT-219. The findings dismissed in the window by kind, in the order of REJECT_KINDS. A kind with no dismissal is not in the list. */
+  kinds: KindCount[]
 }
 
 export function precisionOf(fixed: number, dismissed: number): Precision {
@@ -88,7 +96,9 @@ export function reasonText(value: string): string {
 function closedFindings(sql: postgres.Sql, orgId: string, repoIds?: string[], days: number = PRECISION_DAYS) {
   return sql`
     select findings.repo_id, repos.full_name, findings.rule_id, rules.title as rule_title, rule_repos.full_name as rule_repo,
-      findings.status, ${reasonOf(sql, 'findings.status_reason')} as status_reason
+      findings.status, ${reasonOf(sql, 'findings.status_reason')} as status_reason,
+      (select last.reject_kind from finding_events last where last.finding_id = findings.id
+        order by last.created_at desc, last.id desc limit 1) as reject_kind
     from findings
     join repos on repos.id = findings.repo_id
     left join rules on rules.id = findings.rule_id
@@ -110,7 +120,7 @@ function closedFindings(sql: postgres.Sql, orgId: string, repoIds?: string[], da
 }
 
 type GroupRow = {
-  level: 'org' | 'repo' | 'rule' | 'reason'
+  level: 'org' | 'repo' | 'rule' | 'reason' | 'kind'
   key: string | null
   name: string | null
   extra: string | null
@@ -139,7 +149,11 @@ export async function precisionReport(sql: postgres.Sql, orgId: string, limit = 
     -- A dismissal with no reason (an empty one, or one of an earlier release) has its own group: key null.
     -- "Off topic" and "off topic" are one reason: the group goes by the lower case, and shows
     -- the first of its spellings. The link of the list compares the same way (screen.ts).
-    select 'reason', min(status_reason), null, null, 0::bigint, count(*) from closed where status = 'dismissed' group by lower(status_reason)`
+    select 'reason', min(status_reason), null, null, 0::bigint, count(*) from closed where status = 'dismissed' group by lower(status_reason)
+    union all
+    -- KNT-219. A dismissal of an earlier release has no kind: it counts as \`unknown\`.
+    select 'kind', coalesce(reject_kind, 'unknown'), null, null, 0::bigint, count(*) from closed where status = 'dismissed'
+    group by coalesce(reject_kind, 'unknown')`
 
   let byLevel = (level: GroupRow['level']) =>
     groups
@@ -164,7 +178,17 @@ export async function precisionReport(sql: postgres.Sql, orgId: string, limit = 
     reasons: reasons.slice(0, limit),
     reasonCount: reasons.length,
     unreasoned: Number(reasonGroups.find((g) => g.key === null)?.dismissed ?? 0),
+    kinds: kindsOf(groups.filter((g) => g.level === 'kind')),
   }
+}
+
+function kindsOf(rows: GroupRow[]): KindCount[] {
+  let counts = new Map<RejectKind, number>()
+  for (let row of rows) {
+    let kind = isRejectKind(row.key) ? row.key : 'unknown'
+    counts.set(kind, (counts.get(kind) ?? 0) + Number(row.dismissed))
+  }
+  return REJECT_KINDS.filter((kind) => counts.has(kind)).map((kind) => ({ kind, count: counts.get(kind)! }))
 }
 
 /** The precision of some repositories of an org: the rows of a page of the Repos screen. */

@@ -8,6 +8,8 @@ import { WRITERS } from '../github/permissions.ts'
 import { errorMessage, log } from '../log.ts'
 import { createGitHub, GitHubError, type GitHub } from '../publish/github.ts'
 
+import { rejectKindOf } from './reject-kind.ts'
+
 /** The reason of a finding dismissed by a 👎: the person gave none. */
 export const REACTION_REASON = 'no reason, GitHub reaction'
 
@@ -149,8 +151,8 @@ export async function dismissByReaction(sql: postgres.Sql, findingId: string, lo
       returning id`
     if (!row) return false
     await tx`
-      insert into finding_events (finding_id, review_id, type, actor, reason)
-      values (${findingId}, ${reviewId}, 'dismissed', ${login}, ${REACTION_REASON})`
+      insert into finding_events (finding_id, review_id, type, actor, reason, reject_kind)
+      values (${findingId}, ${reviewId}, 'dismissed', ${login}, ${REACTION_REASON}, ${rejectKindOf(REACTION_REASON)})`
     return true
   })
 }

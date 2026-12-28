@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component'
 
 import { PRECISION_DAYS, PRECISION_MIN, precisionLabel, type Precision, type PrecisionReport } from '../findings/precision.ts'
+import { REJECT_KIND_LABELS } from '../findings/reject-kind.ts'
 import { pageRoutes as routes } from '../routes.ts'
 import { findingsHref } from './findings.tsx'
 import { plural } from './format.ts'
@@ -134,6 +135,27 @@ export function PrecisionSection(handle: Handle<{ report: PrecisionReport; org: 
                 ))}
               </ul>
             )}
+          </div>
+
+          <div class="card precision-card">
+            <h3 class="precision-card-title">Dismissals by kind</h3>
+            {report.kinds.length === 0 ? (
+              <p class="hint">No dismissed finding over {PRECISION_DAYS} days.</p>
+            ) : (
+              <ul class="precision-list">
+                {report.kinds.map(({ kind, count }) => (
+                  <li class="precision-row">
+                    <span class="precision-name">{REJECT_KIND_LABELS[kind]}</span>
+                    <span class="precision-value">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {report.kinds.length > 0 ? (
+              <p class="hint">
+                The kind comes from the first words of the reason, or from <code>reject &lt;kind&gt;: &lt;cause&gt;</code>. The precision above still counts every dismissal.
+              </p>
+            ) : null}
           </div>
 
           <div class="card precision-card">
