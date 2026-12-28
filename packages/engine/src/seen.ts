@@ -73,6 +73,24 @@ export function isSeen(finding: Finding, seen: SeenCode): boolean {
   return true;
 }
 
+/**
+ * Whether a finding is on code that a merge brought from outside the pull request
+ * (`linesBroughtByMerges`), with no line that the pull request changed in its zone. People dismiss
+ * such a finding as out of scope. It is a finding to consider, as code already read.
+ */
+export function isBroughtByMerge(finding: Finding, brought: ReadonlyMap<string, ReadonlySet<number>>, own: ReadonlyMap<string, ReadonlySet<number>>): boolean {
+  const path = finding.path.replace(/^\/+/, '');
+  const merged = brought.get(path);
+  if (!merged?.size) return false;
+  const first = Math.min(finding.start_line || finding.line, finding.line);
+  let onMerged = false;
+  for (let n = first; n <= finding.line; n++) if (merged.has(n)) onMerged = true;
+  if (!onMerged) return false;
+  const changed = own.get(path);
+  for (let n = first - SEEN_MARGIN; n <= finding.line + SEEN_MARGIN; n++) if (changed?.has(n) && !merged.has(n)) return false;
+  return true;
+}
+
 /** Consecutive line numbers as ranges: `12–18, 40`. */
 function ranges(lines: Set<number>): string {
   const sorted = [...lines].sort((a, b) => a - b);
