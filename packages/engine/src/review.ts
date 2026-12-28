@@ -21,7 +21,7 @@ import { applyCoverage } from './coverage.ts';
 import { buildPack, BYTES_PER_TOKEN, MAX_PACK_BYTES, type Coverage } from './pack.ts';
 import { longContextThreshold } from './prices.ts';
 import type { OpenThread } from './resolve.ts';
-import { dropRejected, findingFileChangedNear, rejectedSection, type HeldRejection } from './rejected.ts';
+import { dropRejected, rejectedSection, type HeldRejection } from './rejected.ts';
 import { applyRule, type PackedRule, type Rule } from './rules.ts';
 import { broughtByMerges, earlierSection, linesBroughtByMerges, mergeDelta, planDelta, type Delta, type DeltaPlan } from './delta.ts';
 import { diffHash, reuseKey } from './reuse.ts';
@@ -511,7 +511,7 @@ export function finishReview<F extends Finding>(
   for (const f of answeredAway) log(`finding dropped, a reply refuted it in its thread and its file did not change: ${f.path}: ${f.title}`);
   // REV-95. A finding of a rejected defect, on a file that did not change since the rejection, or
   // (KNT-197) that changed away from it. It goes before the score: a rejected defect does not lower it.
-  const rejectedDrops = dropRejected(answer, rejected, (f) => anchor(f, lines), (f, r) => findingFileChangedNear(input.repoDir, r.commit, input.head, f));
+  const rejectedDrops = dropRejected(answer, rejected, (f) => anchor(f, lines));
   const rejectedAway = rejectedDrops.map((d) => d.finding);
   for (const { finding: f, why } of rejectedDrops) {
     const reason = why === 'unchanged' ? 'its file did not change' : 'its file did not change near it';
