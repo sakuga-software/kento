@@ -88,7 +88,7 @@ describe('migrations', () => {
   it('applied a second time, changes nothing and keeps every row', async () => {
     await seed(database)
     let before = await counts(database)
-    assert.deepEqual(before, { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 35 })
+    assert.deepEqual(before, { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 36 })
 
     await runMigrations(test.url)
 
@@ -119,7 +119,7 @@ describe('migrations', () => {
       await runMigrations(test.url, next)
       await runMigrations(test.url, next)
 
-      assert.deepEqual(await counts(database), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 36 })
+      assert.deepEqual(await counts(database), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 37 })
       let [repo] = await database.sql<{ full_name: string; note: string }[]>`select full_name, note from repos`
       assert.deepEqual({ ...repo }, { full_name: 'sakuga-software/sakuga-review', note: 'kept' })
     } finally {
@@ -133,7 +133,7 @@ describe('migrations', () => {
     try {
       await Promise.all([runMigrations(other.url), runMigrations(other.url)])
       let [row] = await a.sql<{ applied: number }[]>`select count(*)::int as applied from drizzle.__drizzle_migrations`
-      assert.equal(row!.applied, 35)
+      assert.equal(row!.applied, 36)
     } finally {
       await a.close()
       await other.drop()
@@ -459,7 +459,7 @@ describe('migrations', () => {
 
       await runMigrations(other.url)
 
-      assert.deepEqual(await counts(check), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 35 })
+      assert.deepEqual(await counts(check), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 36 })
       let sql = check.sql
       let [review] = await sql<{ id: string; repoId: string; rawScore: number | null; rescoredFrom: number | null }[]>`
         select id, repo_id as "repoId", raw_score as "rawScore", rescored_from as "rescoredFrom" from reviews`
@@ -485,6 +485,41 @@ describe('migrations', () => {
     }
   })
 
+  it('0035 adds the kind of a reject and keeps every event of the release before (KNT-219)', async () => {
+    let other = await createTestDatabase()
+    let earlier = await mkdtemp(path.join(tmpdir(), 'kento-migrations-'))
+    let check = createDatabase(other.url, { max: 1 })
+    try {
+      // The release before: every migration up to 0034.
+      await cp(migrationsFolder, earlier, { recursive: true })
+      let journalPath = path.join(earlier, 'meta', '_journal.json')
+      let journal = JSON.parse(await readFile(journalPath, 'utf8'))
+      journal.entries = journal.entries.filter((entry: { tag: string }) => entry.tag < '0035')
+      await writeFile(journalPath, JSON.stringify(journal))
+      await runMigrations(other.url, earlier)
+      await seed(check)
+      let sql = check.sql
+      let [finding] = await sql<{ id: string }[]>`
+        insert into findings (repo_id, pr_number, fingerprint, key, path, line, title, severity, category, confidence, status,
+          status_reason, first_seen_sha, last_seen_sha)
+        select id, 24, 'f-0035', 'k-0035', 'a.ts', 1, 't', 'minor', 'bug', 50, 'dismissed', 'Refuted: the schema validates it', 'abc1234', 'abc1234'
+        from repos returning id`
+      await sql`insert into finding_events (finding_id, type, actor, reason) values (${finding!.id}, 'dismissed', 'octocat', 'Refuted: the schema validates it')`
+
+      await runMigrations(other.url)
+
+      assert.deepEqual(await counts(check), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 36 })
+      // An event of the release before keeps its reason and has no kind: the backfill gives it one.
+      let events = await sql<{ reason: string; rejectKind: string | null }[]>`
+        select reason, reject_kind as "rejectKind" from finding_events where finding_id = ${finding!.id}`
+      assert.deepEqual(events.map((e) => ({ ...e })), [{ reason: 'Refuted: the schema validates it', rejectKind: null }])
+    } finally {
+      await check.close()
+      await rm(earlier, { recursive: true, force: true })
+      await other.drop()
+    }
+  })
+
   it('a failed migration releases the lock for the next attempt', async () => {
     let other = await createTestDatabase()
     let broken = await mkdtemp(path.join(tmpdir(), 'kento-migrations-'))
@@ -500,7 +535,7 @@ describe('migrations', () => {
       let check = createDatabase(other.url, { max: 1 })
       try {
         let [row] = await check.sql<{ applied: number }[]>`select count(*)::int as applied from drizzle.__drizzle_migrations`
-        assert.equal(row!.applied, 35)
+        assert.equal(row!.applied, 36)
       } finally {
         await check.close()
       }
@@ -541,7 +576,7 @@ describe('GET /healthz against Postgres', () => {
     assert.equal(body.status, 'ok')
     assert.equal(body.version, '0.1.0')
     assert.equal(body.database.status, 'ok')
-    assert.equal(body.database.migrations, 35)
+    assert.equal(body.database.migrations, 36)
   })
 
   it('returns 503 when the database was never migrated', async () => {
