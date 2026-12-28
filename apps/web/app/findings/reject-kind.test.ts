@@ -35,6 +35,12 @@ describe('the kind of a reject', () => {
     it(`reads ${kind} in "${reason}"`, () => assert.equal(rejectKindOf(reason), kind))
   }
 
+  it('reads the explicit kind before any lead', () => {
+    for (let kind of REJECT_KINDS.filter((k) => k !== 'unknown')) {
+      assert.equal(rejectKindOf(`${kind}: duplicate of the thread above, out of scope, false positive`), kind)
+    }
+  })
+
   it('gives unknown to a reason with no verdict at its start, and to no reason', () => {
     assert.equal(rejectKindOf('No caller of useUser runs outside the provider'), 'unknown')
     assert.equal(rejectKindOf('The global lock is the design'), 'unknown')

@@ -35,8 +35,13 @@ export function rejectKindOf(reason: string | null | undefined): RejectKind {
     .toLowerCase()
     .replace(/^[^\p{L}]+/u, '')
     .replace(/\s+/g, ' ')
+  let named = EXPLICIT.exec(lead)?.[1]
+  if (isRejectKind(named)) return named
   return LEADS.find(([, pattern]) => pattern.test(lead))?.[0] ?? 'unknown'
 }
+
+/** The explicit form `<kind>: <cause>`. It comes before the leads, so that no lead can take it. */
+const EXPLICIT = /^(wrong|intended|accepted|out-of-scope|no-change|duplicate)\s*[:,]/
 
 export function isRejectKind(value: unknown): value is RejectKind {
   return typeof value === 'string' && (REJECT_KINDS as readonly string[]).includes(value)
