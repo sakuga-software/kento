@@ -485,7 +485,7 @@ describe('migrations', () => {
     }
   })
 
-  it('0035 adds the kind of a reject and keeps every event of the release before (KNT-219)', async () => {
+  it('0035 adds an empty kind of a reject and keeps every event of the release before (KNT-219)', async () => {
     let other = await createTestDatabase()
     let earlier = await mkdtemp(path.join(tmpdir(), 'kento-migrations-'))
     let check = createDatabase(other.url, { max: 1 })
@@ -509,7 +509,7 @@ describe('migrations', () => {
       await runMigrations(other.url)
 
       assert.deepEqual(await counts(check), { orgs: 1, repos: 1, jobs: 1, reviews: 1, applied: 36 })
-      // An event of the release before keeps its reason and has no kind: the backfill gives it one.
+      // An event of the release before keeps its reason. 0035 gives it no kind: a separate backfill SQL, run once by hand, sets it.
       let events = await sql<{ reason: string; rejectKind: string | null }[]>`
         select reason, reject_kind as "rejectKind" from finding_events where finding_id = ${finding!.id}`
       assert.deepEqual(events.map((e) => ({ ...e })), [{ reason: 'Refuted: the schema validates it', rejectKind: null }])

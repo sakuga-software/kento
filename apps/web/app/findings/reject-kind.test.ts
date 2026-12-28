@@ -14,6 +14,7 @@ describe('the kind of a reject', () => {
     ['False positive: the value is checked at the boundary', 'wrong'],
     ['The case cannot happen: the route needs a session', 'wrong'],
     ['Faux positif : la valeur est déjà validée', 'wrong'],
+    ['False: the guard runs before the read', 'wrong'],
     ['Intended: the error stays visible on purpose', 'intended'],
     ['By design, the cache is per process', 'intended'],
     ['Deliberate: the order matches the spec', 'intended'],
@@ -38,6 +39,8 @@ describe('the kind of a reject', () => {
     assert.equal(rejectKindOf('No caller of useUser runs outside the provider'), 'unknown')
     assert.equal(rejectKindOf('The global lock is the design'), 'unknown')
     assert.equal(rejectKindOf('wrongly named, but it works'), 'unknown')
+    assert.equal(rejectKindOf('False alarm is not it, the risk is real'), 'unknown')
+    assert.equal(rejectKindOf('Wanted to check the cache first, it holds'), 'unknown')
     assert.equal(rejectKindOf(REACTION_REASON), 'unknown')
     assert.equal(rejectKindOf(''), 'unknown')
     assert.equal(rejectKindOf(null), 'unknown')

@@ -25,8 +25,8 @@ const LEADS: readonly (readonly [Exclude<RejectKind, 'unknown'>, RegExp])[] = [
   ['duplicate', /^(duplicate|dup\b|same (finding|defect) as|already (reported|raised)|doublon)/],
   ['out-of-scope', /^(out-of-scope\b|out of (the )?scope|out of this (pr|pull request)|not (the )?code of this (pr|pull request)|not in this (pr|pull request)|pre-?existing|hors (du )?(périmètre|sujet)|hors de cette pr)/],
   ['accepted', /^(accepted\b|accepted (as (it )?is|trade-?off|risk|limit)|accept the (risk|trade-?off)|documented (limit|trade-?off)|known limit|risque accepté|compromis accepté|limite (connue|documentée))/],
-  ['intended', /^(intended\b|intentional|by design|as designed|deliberate|on purpose|kept on purpose|wanted\b|voulu|volontaire|comportement voulu)/],
-  ['wrong', /^(wrong\b|refuted|false positive|false finding|false\b|no defect|not a (defect|bug)|(the finding )?describes no defect|cannot happen|the case cannot happen|not reproducible|faux positif|pas (un|de) (défaut|bug)|réfuté)/],
+  ['intended', /^(intended\b|intentional|by design|as designed|deliberate|on purpose|kept on purpose|wanted[:,]|voulu|volontaire|comportement voulu)/],
+  ['wrong', /^(wrong\b|refuted|false positive|false finding|false[:,]|no defect|not a (defect|bug)|(the finding )?describes no defect|cannot happen|the case cannot happen|not reproducible|faux positif|pas (un|de) (défaut|bug)|réfuté)/],
 ]
 
 /** The kind of a reject from its reason: its first words, then `unknown`. */
