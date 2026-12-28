@@ -897,6 +897,11 @@ export const findingEvents = pgTable(
      * other events: a screen of Kentō, a 👎, a review.
      */
     source: text('source'),
+    /**
+     * KNT-219. The kind of a `dismissed` event (`REJECT_KINDS` of `findings/reject-kind.ts`), from the
+     * first words of its reason. Null for the other events, and for a dismissal of an earlier release.
+     */
+    rejectKind: text('reject_kind'),
     createdAt: createdAt(),
   },
   (table) => [
