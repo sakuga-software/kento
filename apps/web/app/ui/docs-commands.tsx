@@ -105,9 +105,9 @@ function commands(): Command[] {
       name: 'reject',
       lead: 'Dismiss a wrong finding, with its cause. It does not come back until its file changes, and it no longer counts in the score.',
       syntax: [
-        { where: 'As a reply, in the thread of the finding', code: mention('reject <cause>') },
-        { where: 'In the conversation, for a finding without a thread', code: mention('reject #3cf454 <cause>') },
-        { where: 'In the thread of the finding, with its id (optional)', code: mention('reject #3cf454 <cause>') },
+        { where: 'As a reply, in the thread of the finding', code: mention('reject <kind>: <cause>') },
+        { where: 'In the conversation, for a finding without a thread', code: mention('reject #3cf454 <kind>: <cause>') },
+        { where: 'In the thread of the finding, with its id (optional)', code: mention('reject #3cf454 <kind>: <cause>') },
       ],
       who: WRITERS,
       cost: (
@@ -143,7 +143,7 @@ function commands(): Command[] {
       examples: [
         { code: mention('reject wrong: the schema validates the value (schema.ts:12)'), why: 'The fact that refutes the finding, with where to read it.' },
         { code: mention('reject accepted risk: the cache is per process, on purpose (doc in cache.ts)'), why: 'A choice made on purpose and already written down.' },
-        { code: mention('reject #3cf454 same finding as the thread above, already refuted'), why: 'A finding that comes back in other words.' },
+        { code: mention('reject #3cf454 duplicate: same finding as the thread above, already refuted'), why: 'A finding that comes back in other words.' },
       ],
     },
     {

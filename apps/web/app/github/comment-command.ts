@@ -175,11 +175,11 @@ export function rejectProblem(command: Extract<CommentCommand, { verb: 'reject' 
 export function rejectProblemText(problem: RejectProblem): string {
   switch (problem) {
     case 'reason_missing':
-      return `The \`reject\` command needs a cause, on the same line: \`${mention('reject <cause>')}\`.`
+      return `The \`reject\` command needs a cause, on the same line: \`${mention('reject <kind>: <cause>')}\`.`
     case 'reason_long':
       return `The cause of a \`reject\` has at most ${REASON_MAX} characters.`
     case 'id_missing':
-      return `In the conversation of the PR, \`reject\` needs the id of the finding, shown in the list of the description: \`${mention('reject #3cf454 <cause>')}\`.`
+      return `In the conversation of the PR, \`reject\` needs the id of the finding, shown in the list of the description: \`${mention('reject #3cf454 <kind>: <cause>')}\`.`
   }
 }
 
@@ -194,8 +194,8 @@ export function usageText(): string {
     `- \`${mention('[lite|balanced|heavy]')}\`: a review of the PR at the given level (\`lite\` by default).`,
     `- \`${mention('heavy force')}\`: a new review at a level that this commit already got (you pay for it twice).`,
     `- \`${mention('resolve [lite|balanced|heavy]')}\`: answer the open threads, and resolve those that the code settles.`,
-    `- \`${mention('reject <cause>')}\`, as a reply in the thread of a finding: dismiss that finding, with its cause.`,
-    `- \`${mention('reject #<id> <cause>')}\`, in the conversation: dismiss the finding with this id (shown in the list of the description).`,
+    `- \`${mention('reject <kind>: <cause>')}\`, as a reply in the thread of a finding: dismiss that finding, with its cause.`,
+    `- \`${mention('reject #<id> <kind>: <cause>')}\`, in the conversation: dismiss the finding with this id (shown in the list of the description).`,
     `- \`${mention('feedback <opinion>')}\`: give your opinion on the reviews of Kentō (free).`,
     '',
     `\`lite\`: the diff and the definitions that it uses, ${levelCost('lite')}. ` +

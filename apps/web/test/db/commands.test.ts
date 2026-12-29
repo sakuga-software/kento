@@ -727,7 +727,7 @@ describe('commands in the comments of a pull request', () => {
         assert.equal(
           hintBody,
           'This reply seems to set the finding aside. To count it as rejected (it will not come back and will not lower the score again), comment ' +
-            `\`@kento-review reject <cause>\`. [Kentō commands](${DOCS_URL})\n\n${HINT_MARKER}`,
+            `\`@kento-review reject <kind>: <cause>\`, with \`<kind>\` one of \`wrong\`, \`intended\`, \`accepted\`, \`out-of-scope\`, \`no-change\`, \`duplicate\`. [Kentō commands](${DOCS_URL})\n\n${HINT_MARKER}`,
         )
         let [row] = await database.sql<{ claimed: boolean; status: string }[]>`select reject_hint_at is not null as claimed, status from findings where id = ${finding!.id}`
         assert.deepEqual({ ...row }, { claimed: true, status: 'open' })
@@ -1558,7 +1558,7 @@ describe('commands in the comments of a pull request', () => {
       let replies = fake.repliesTo(finding.commentId!)
       assert.equal(replies.length, 1)
       assert.match(replies[0]!.body, /^@octocat The `reject` command needs a cause/)
-      assert.match(replies[0]!.body, /@kento-review reject <cause>/)
+      assert.match(replies[0]!.body, /@kento-review reject <kind>: <cause>/)
       assert.equal(fake.state.issueComments.length, 0)
       await replayReply(payload, deliveryId)
       assert.equal(fake.repliesTo(finding.commentId!).length, 1)
@@ -1580,7 +1580,7 @@ describe('commands in the comments of a pull request', () => {
       assert.deepEqual(wrong.body, { outcome: 'refused', reason: 'reject: other_finding' })
       assert.deepEqual(threadReactionsOf(wrong.payload.comment.id), ['confused'])
       assert.match(fake.repliesTo(finding.commentId!)[0]!.body, /^@octocat This thread holds the finding `#3cf454`, not `#9ab123`\. /)
-      assert.match(fake.repliesTo(finding.commentId!)[0]!.body, /`@kento-review reject #9ab123 <cause>` in the conversation/)
+      assert.match(fake.repliesTo(finding.commentId!)[0]!.body, /`@kento-review reject #9ab123 <kind>: <cause>` in the conversation/)
       assert.equal((await statusOf(other.id)).status, 'open', 'the other finding is not touched')
       // An id of no finding of the pull request: the reply says so, and names no thread.
       let unknown = await reply('@kento-review reject #ffffff false positive', finding.commentId!)
@@ -1651,14 +1651,14 @@ describe('commands in the comments of a pull request', () => {
       assert.deepEqual(threadReactionsOf(reader.payload.comment.id), [])
       let heavy = await reply('@kento-review heavy', finding.commentId!)
       assert.deepEqual(heavy.body, { outcome: 'refused', reason: 'only reject is read in a review thread' })
-      assert.match(fake.repliesTo(finding.commentId!)[0]!.body, /In a thread, Kentō reads `@kento-review reject <cause>` and `@kento-review feedback <opinion>`\. A review command goes in the conversation of the PR\./)
+      assert.match(fake.repliesTo(finding.commentId!)[0]!.body, /In a thread, Kentō reads `@kento-review reject <kind>: <cause>` and `@kento-review feedback <opinion>`\. A review command goes in the conversation of the PR\./)
       // KNT-160. `resolve` in a thread gets an answer at once that says where it goes.
       let resolve = await reply('@kento-review resolve', finding.commentId!)
       assert.deepEqual(resolve.body, { outcome: 'refused', reason: 'only reject is read in a review thread' })
       assert.deepEqual(threadReactionsOf(resolve.payload.comment.id), ['confused'])
       assert.match(
         fake.repliesTo(finding.commentId!)[1]!.body,
-        /^@octocat `@kento-review resolve` goes in the conversation of the PR, not in a thread\. From there, Kentō reads the open threads of the PR, this one among them, within the limits of the command\. In a thread, Kentō reads `@kento-review reject <cause>` and `@kento-review feedback <opinion>`\./,
+        /^@octocat `@kento-review resolve` goes in the conversation of the PR, not in a thread\. From there, Kentō reads the open threads of the PR, this one among them, within the limits of the command\. In a thread, Kentō reads `@kento-review reject <kind>: <cause>` and `@kento-review feedback <opinion>`\./,
       )
       assert.equal((await jobs()).length, 0)
     })

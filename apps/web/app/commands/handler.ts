@@ -390,8 +390,8 @@ function targetProblemText(target: Exclude<RejectTarget, { kind: 'found' }>, com
     case 'other_finding':
       return (
         `This thread holds the finding \`#${target.key.slice(0, 6)}\`, not \`#${command.id}\`. ` +
-        `To dismiss \`#${target.key.slice(0, 6)}\`, write \`${mention('reject <cause>')}\` here. ` +
-        `To dismiss \`#${command.id}\`, reply in its thread, or write \`${mention(`reject #${command.id} <cause>`)}\` in the conversation of the PR.`
+        `To dismiss \`#${target.key.slice(0, 6)}\`, write \`${mention('reject <kind>: <cause>')}\` here. ` +
+        `To dismiss \`#${command.id}\`, reply in its thread, or write \`${mention(`reject #${command.id} <kind>: <cause>`)}\` in the conversation of the PR.`
       )
   }
 }
@@ -416,7 +416,7 @@ export function closedText(key: string): string {
  * run it there, and says at once where it goes.
  */
 export function threadCommandText(command: Exclude<CommentCommand, { verb: 'reject' | 'feedback' | 'unknown' }>): string {
-  let read = `In a thread, Kentō reads \`${mention('reject <cause>')}\` and \`${mention('feedback <opinion>')}\`.`
+  let read = `In a thread, Kentō reads \`${mention('reject <kind>: <cause>')}\` and \`${mention('feedback <opinion>')}\`.`
   if (command.verb === 'resolve') {
     return (
       `\`${mention('resolve')}\` goes in the conversation of the PR, not in a thread. From there, Kentō reads the open threads of the PR, ` +

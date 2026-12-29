@@ -192,7 +192,7 @@ describe('publishReview', () => {
     let { fake, publish, republish } = setup(HEAD1, true, docs)
     let line =
       '<sub>Kentō commands: `@kento-review [lite|balanced|heavy]` · `@kento-review resolve` · ' +
-      `\`@kento-review reject <cause>\` (in a thread) or \`reject #<id> <cause>\` · \`@kento-review feedback <opinion>\` · [Kentō commands](${docs})</sub>`
+      `\`@kento-review reject <kind>: <cause>\` (in a thread) or \`reject #<id> <kind>: <cause>\` · \`@kento-review feedback <opinion>\` · [Kentō commands](${docs})</sub>`
     await publish(payload())
     assert.ok(fake.state.pr.body.includes(`${line}\n\n<!-- sakuga-review:count 1 -->`))
 

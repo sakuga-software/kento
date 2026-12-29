@@ -964,7 +964,7 @@ export function unseenReply(head: string): string {
     `Kentō did not find this finding again in its last ${UNSEEN_REVIEWS} reviews, up to commit \`${head.slice(0, 9)}\`, ` +
     'and pushes changed its file since, farther from its line than Kentō checks for a fix. It may be fixed elsewhere in the file. ' +
     `\`${mention('resolve')}\` reads this thread against the code and can confirm it. The thread stays open until then. ` +
-    `If the finding is wrong, \`${mention('reject <cause>')}\` in this thread dismisses it.`
+    `If the finding is wrong, \`${mention('reject <kind>: <cause>')}\` in this thread dismisses it.`
   )
 }
 

@@ -158,8 +158,8 @@ describe('usageText', () => {
         '- `@kento-review [lite|balanced|heavy]`: a review of the PR at the given level (`lite` by default).',
         '- `@kento-review heavy force`: a new review at a level that this commit already got (you pay for it twice).',
         '- `@kento-review resolve [lite|balanced|heavy]`: answer the open threads, and resolve those that the code settles.',
-        '- `@kento-review reject <cause>`, as a reply in the thread of a finding: dismiss that finding, with its cause.',
-        '- `@kento-review reject #<id> <cause>`, in the conversation: dismiss the finding with this id (shown in the list of the description).',
+        '- `@kento-review reject <kind>: <cause>`, as a reply in the thread of a finding: dismiss that finding, with its cause.',
+        '- `@kento-review reject #<id> <kind>: <cause>`, in the conversation: dismiss the finding with this id (shown in the list of the description).',
         '- `@kento-review feedback <opinion>`: give your opinion on the reviews of Kentō (free).',
         '',
         '`lite`: the diff and the definitions that it uses, about 1 cent. ' +
@@ -203,6 +203,6 @@ describe('usage (REV-96)', () => {
     assert.equal(usage(null), usageText())
     assert.match(usage('https://review.sakuga.dev/docs/commands'), /\[Kentō commands\]\(https:\/\/review\.sakuga\.dev\/docs\/commands\)\.$/)
     assert.ok(usage('https://review.sakuga.dev/docs/commands').startsWith(usageText()))
-    assert.match(usageText(), /`@kento-review reject <cause>`/)
+    assert.match(usageText(), /`@kento-review reject <kind>: <cause>`/)
   })
 })
