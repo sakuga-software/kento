@@ -74,7 +74,7 @@ test('the block of Kentō ends with one line that lists its commands and links t
   const docsUrl = 'https://review.sakuga.dev/docs/commands';
   const context = { count: 1, head: '1'.repeat(40), subject: 's', commitUrl: `https://github.com/o/n/commit/${'1'.repeat(40)}`, level: 'lite' as const, poster: kento, docsUrl };
   const line =
-    '<sub>Kentō commands: `@kento-review [lite|balanced|heavy]` · `@kento-review resolve` · `@kento-review reject <cause>` (in a thread) or `reject #<id> <cause>` · `@kento-review feedback <opinion>` · [Kentō commands](https://review.sakuga.dev/docs/commands)</sub>';
+    '<sub>Kentō commands: `@kento-review [lite|balanced|heavy]` · `@kento-review resolve` · `@kento-review reject <kind>: <cause>` (in a thread) or `reject #<id> <kind>: <cause>` · `@kento-review feedback <opinion>` · [Kentō commands](https://review.sakuga.dev/docs/commands)</sub>';
   const first = descriptionBlock(answer, [{ finding, url: null }], [], 0, usage, anchors, context);
   assert.ok(first.endsWith(`${line}\n\n<!-- sakuga-review:count 1 -->\n<!-- sakuga-review:end -->`));
   // A later review writes its block in place of the earlier one: the line stays unique.
@@ -119,10 +119,10 @@ test('the comment on a file links the lines of its finding, then gives the comme
 
 test('the comment of a finding names the `reject` command of the service that posts it (REV-127)', () => {
   const docs = 'https://kento.example.com/docs/commands';
-  assert.match(inlineBody(finding, false, docs), /Reply `@kento-review reject <cause>` in this thread/);
-  assert.match(inlineBody(finding, false, docs, 'emoji', '@acme-review'), /Reply `@acme-review reject <cause>` in this thread/);
+  assert.match(inlineBody(finding, false, docs), /Reply `@kento-review reject <kind>: <cause>` in this thread/);
+  assert.match(inlineBody(finding, false, docs, 'emoji', '@acme-review'), /Reply `@acme-review reject <kind>: <cause>` in this thread/);
   const onFile = fileCommentBody(finding, 'https://github.com/o/n/blob/abc/src/auth.ts#L12', docs, 'emoji', '@acme-review');
-  assert.match(onFile, /Reply `@acme-review reject <cause>`/);
+  assert.match(onFile, /Reply `@acme-review reject <kind>: <cause>`/);
   assert.doesNotMatch(onFile, /kento-review/);
 });
 

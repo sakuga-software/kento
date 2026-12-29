@@ -31,8 +31,8 @@ describe('the page of the commands (REV-96)', () => {
       assert.match(html, /<h1>Kentō commands<\/h1>/)
       for (let id of ['review', 'force', 'resolve', 'reject', 'feedback']) assert.match(html, new RegExp(`<section id="${id}"[^>]*class="docs-command"`))
       assert.match(html, /starts with <code>@kento-review<\/code> \(<code>@sakuga-review<\/code> works too\), outside a quote and a code block\./)
-      assert.match(html, /@kento-review reject &lt;cause&gt;|@kento-review reject <cause>/)
-      assert.match(html, /@kento-review reject #3cf454 &lt;cause&gt;|@kento-review reject #3cf454 <cause>/)
+      assert.match(html, /@kento-review reject &lt;kind&gt;: &lt;cause&gt;|@kento-review reject <kind>: <cause>/)
+      assert.match(html, /@kento-review reject #3cf454 &lt;kind&gt;: &lt;cause&gt;|@kento-review reject #3cf454 <kind>: <cause>/)
       // REV-105. The cost of each command, and the same cost for an agent and for a person.
       assert.equal(html.split('<dt>Cost</dt>').length - 1, 5)
       // REV-107. `feedback`: free, and no job.

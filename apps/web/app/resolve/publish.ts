@@ -112,7 +112,7 @@ export async function publishResolution(
       verdict.verdict === 'fixed' && verdict.changed === null
         ? 'The commit of this thread is unknown or gone from the history (a force-push). The change since that commit is unknown, and the thread stays open.'
         : hintFailed
-          ? `Kentō could not post the \`reject\` command in this thread. The thread stays open, and the next \`${mention('resolve')}\` command after a push tries again. To close it now, comment \`${mention('reject <cause>')}\` or resolve it.`
+          ? `Kentō could not post the \`reject\` command in this thread. The thread stays open, and the next \`${mention('resolve')}\` command after a push tries again. To close it now, comment \`${mention('reject <kind>: <cause>')}\` or resolve it.`
           : ''
     // KNT-192. The finding of a bot thread that the code fixed is `fixed` in the ledger too, also when
     // the App cannot resolve the thread: a finding that the reviews no longer see (`stale`) and that

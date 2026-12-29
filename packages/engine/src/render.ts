@@ -154,7 +154,7 @@ export function inlineBody(
   const patch = shownPatch(finding);
   if (withSuggestion) out.push('', '```suggestion', finding.suggestion.replace(/\n$/, ''), '```');
   else if (patch) out.push('', '```diff', patch, '```');
-  if (docsUrl) out.push('', `<sub>Wrong finding? Reply \`${handle} reject <cause>\` in this thread. [Kentō commands](${docsUrl})</sub>`);
+  if (docsUrl) out.push('', `<sub>Wrong finding? Reply \`${handle} reject <kind>: <cause>\` in this thread, ${KINDS_TEXT}. [Kentō commands](${docsUrl})</sub>`);
   out.push('', `<!-- sakuga-review:finding ${findingKey(finding)} -->`);
   return out.join('\n');
 }
@@ -297,11 +297,15 @@ export function reviewBody(answer: Answer, lines: Anchors, level: Level, usage: 
 
 export type Link = { finding: Finding; url: string | null };
 
+/** KNT-225. The kinds that a `reject` can give, as the footer of a thread names them. */
+export const REJECT_KIND_NAMES = ['wrong', 'intended', 'accepted', 'out-of-scope', 'no-change', 'duplicate'] as const;
+const KINDS_TEXT = `with \`<kind>\` one of ${REJECT_KIND_NAMES.map((kind) => `\`${kind}\``).join(', ')}`;
+
 /** REV-105. The commands of the service, as facts: the line says what exists, not when to use it. */
 function commandsLine({ by, handle }: Poster, docsUrl: string): string {
   return (
     `<sub>${by} commands: \`${handle} [lite|balanced|heavy]\` · \`${handle} resolve\` · ` +
-    `\`${handle} reject <cause>\` (in a thread) or \`reject #<id> <cause>\` · \`${handle} feedback <opinion>\` · ` +
+    `\`${handle} reject <kind>: <cause>\` (in a thread) or \`reject #<id> <kind>: <cause>\` · \`${handle} feedback <opinion>\` · ` +
     `[${by} commands](${docsUrl})</sub>`
   );
 }

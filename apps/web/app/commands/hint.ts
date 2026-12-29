@@ -10,6 +10,7 @@
 // One hint per finding: `findings.reject_hint_at` holds the claim before the post.
 
 import { canWrite } from '../findings/reactions.ts'
+import { REJECT_KINDS } from '../findings/reject-kind.ts'
 import { namesPattern } from '../github/comment-command.ts'
 import { mention } from '../instance.ts'
 import { GitHubError, type GitHub } from '../publish/github.ts'
@@ -31,12 +32,16 @@ export const HINT_MARKER = '<!-- kento:reject-hint -->'
 /** The path of the page of the commands, under the public URL of the service. */
 export const DOCS_PATH = docsRoutes.commands.href()
 
+const GIVEN_KINDS = REJECT_KINDS.filter((kind) => kind !== 'unknown')
+  .map((kind) => `\`${kind}\``)
+  .join(', ')
+
 /** The text of the hint. `docsUrl`: the page of the commands, or null when the service does not know its public URL. */
 export function hintText(docsUrl: string | null): string {
   let link = docsUrl ? ` [Kentō commands](${docsUrl})` : ''
   return (
     `This reply seems to set the finding aside. To count it as rejected (it will not come back and will not lower the score again), comment ` +
-    `\`${mention('reject <cause>')}\`.${link}\n\n${HINT_MARKER}`
+    `\`${mention('reject <kind>: <cause>')}\`, with \`<kind>\` one of ${GIVEN_KINDS}.${link}\n\n${HINT_MARKER}`
   )
 }
 

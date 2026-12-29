@@ -4,6 +4,7 @@ import { describe, it } from 'remix/test'
 
 import { isRejectKind, REJECT_KINDS, rejectKindOf } from './reject-kind.ts'
 import { REACTION_REASON } from './reactions.ts'
+import { REJECT_KIND_NAMES } from '@kento-review/engine/render'
 
 describe('the kind of a reject', () => {
   let cases: [string, string][] = [
@@ -56,5 +57,10 @@ describe('the kind of a reject', () => {
     for (let kind of REJECT_KINDS) assert.ok(isRejectKind(kind))
     assert.equal(isRejectKind('wontfix'), false)
     assert.equal(isRejectKind(null), false)
+  })
+
+  it('names in the footer of a thread each kind that a reject can give (KNT-225)', () => {
+    assert.deepEqual([...REJECT_KIND_NAMES], REJECT_KINDS.filter((kind) => kind !== 'unknown'))
+    for (let kind of REJECT_KIND_NAMES) assert.equal(rejectKindOf(`${kind}: the cause`), kind)
   })
 })

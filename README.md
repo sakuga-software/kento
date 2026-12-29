@@ -42,7 +42,7 @@
   bill goes over it.
 - **It remembers.** A prompt in a CI job starts from zero on each push. Kentō keeps each finding with
   its thread, checks the fix when the code changes, and resolves the thread. Reply
-  `@kento-review reject <cause>` and the same defect stays out of later reviews.
+  `@kento-review reject <kind>: <cause>` and the same defect stays out of later reviews.
 - **It says how often it was right.** For each repository, the screens count the findings that were
   fixed and the ones that people rejected. We measure each change to the prompts on a
   [bench](https://kento-review.com/docs/benchmark/) before it ships.

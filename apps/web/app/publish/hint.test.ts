@@ -151,7 +151,7 @@ describe('the hint of `reject` at the next review (REV-96, REV-116)', () => {
     await publish(payload())
     let [thread] = fake.botThreads()
     assert.match(thread!.body, /\[Kentō commands\]\(https:\/\/review\.sakuga\.dev\/docs\/commands\)/)
-    assert.match(thread!.body, /`@kento-review reject <cause>`/)
+    assert.match(thread!.body, /`@kento-review reject <kind>: <cause>`/)
   })
 
   it('answers a thread that the model called refuted, once, and the finding stays open and carried', async () => {
@@ -168,7 +168,7 @@ describe('the hint of `reject` at the next review (REV-96, REV-116)', () => {
     assert.equal(
       hint!.body,
       'This reply seems to set the finding aside. To count it as rejected (it will not come back and will not lower the score again), comment ' +
-        `\`@kento-review reject <cause>\`. [Kentō commands](${DOCS})\n\n${HINT_MARKER}`,
+        `\`@kento-review reject <kind>: <cause>\`, with \`<kind>\` one of \`wrong\`, \`intended\`, \`accepted\`, \`out-of-scope\`, \`no-change\`, \`duplicate\`. [Kentō commands](${DOCS})\n\n${HINT_MARKER}`,
     )
     assert.equal(rows[0]!.status, 'open', 'the hint changes no status')
     assert.equal(outcome.inline, 0, 'the open thread still carries the finding: no new thread')
@@ -264,7 +264,7 @@ describe('the hint of `reject` at a `resolve` command (REV-116)', () => {
     assert.equal(
       hint!.body,
       'This reply seems to set the finding aside. To count it as rejected (it will not come back and will not lower the score again), comment ' +
-        `\`@kento-review reject <cause>\`. [Kentō commands](${DOCS})\n\n${HINT_MARKER}`,
+        `\`@kento-review reject <kind>: <cause>\`, with \`<kind>\` one of \`wrong\`, \`intended\`, \`accepted\`, \`out-of-scope\`, \`no-change\`, \`duplicate\`. [Kentō commands](${DOCS})\n\n${HINT_MARKER}`,
     )
     assert.equal(hints(english!.id).length, 1)
     assert.deepEqual(hints(open!.id), [])
