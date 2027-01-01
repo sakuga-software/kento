@@ -39,3 +39,24 @@ test('review.md limits a suggestion to 10 lines and gives no diagram under 50 ch
   assert.match(text, /A suggestion holds 10 lines at most: for a longer fix, give `""`\./);
   assert.match(text, /When the diff adds and removes fewer than 50 lines in all, give `""`\./);
 });
+
+// Precision. Of 537 findings that people dismissed in 8 weeks, the reason of about one in five
+// cites a guard, a schema or a caller that refutes the premise, and the reason of one in seven says
+// that the finding itself names no wrong result.
+test('review.md asks for the evidence of a finding before it reports it', () => {
+  const text = prompt('review.md');
+  assert.match(text, /find its source in the message: the type, the schema \(`NOT NULL`, a zod rule\), the guard, the caller, the `catch` of the callee\. If one excludes the state, drop the candidate\./);
+  assert.match(text, /A claim about a library, a framework or a tool \(an option, a version, a file that it ships\) needs its code or its docs in the message\./);
+  assert.match(text, /or when its scenario ends on no wrong result \("harmless", "no effect", "acceptable"\)\. Drop it\./);
+});
+
+test('review.md ties each band of confidence to the lines that a scenario can cite', () => {
+  const text = prompt('review.md');
+  const scale = /# Confidence (.*?) Give the pull request a `confidence_score`/.exec(text)?.[1];
+  assert.ok(scale, 'review.md has a "# Confidence" section');
+  assert.match(scale, /- 90 to 100: the line of the defect and the line that gives its trigger, and you followed the input from one to the other\./);
+  assert.match(scale, /- 70 to 89: the line of the defect, and a caller, a route, a test or a stored value in the message that gives the trigger\./);
+  assert.match(scale, /- 50 to 69: the line of the defect, and a type, a schema or an outside input \(a request body, an answer of an API, a file that users write\) that allows the trigger\. You looked for a guard where the value comes from, and found none\./);
+  assert.match(scale, /- below 50: you did not find where the trigger comes from\. Do not report it, unless its severity is `critical`\./);
+  assert.doesNotMatch(scale, /could not see happen/);
+});
