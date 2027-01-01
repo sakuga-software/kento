@@ -20,6 +20,40 @@ Each entry says, when it applies:
 - **GitHub App**: a new permission or event, which the owners of each installation must accept.
 - **Order**: whether the service or the runners go first. By default, the service goes first.
 
+## 0.3.0
+
+### Minor Changes
+
+- [#124](https://github.com/sakuga-software/kento/pull/124) [`914960b`](https://github.com/sakuga-software/kento/commit/914960b77d6318fdb31148e47215bb42d7e36bd3) - A critical change that the review did not verify keeps the score of the model. The review says
+  instead that a person must review the pull request, and why: the areas, the files, and what the
+  review did not name. Kentō does not approve such a pull request. This replaces the cap at 3 and the
+  note « (N/5 before the cap) » (KNT-218). A runner needs this release of the service: it claims the
+  feature `human-review`.
+
+- [#126](https://github.com/sakuga-software/kento/pull/126) [`655cd80`](https://github.com/sakuga-software/kento/commit/655cd80a6386bc290a2766db43f856db12be198a) - Findings: a reject now keeps its kind, from the first words of its cause: `wrong`, `intended`, `accepted`, `out-of-scope`, `no-change` or `duplicate`. Start the cause with the kind to give it (`@kento-review reject wrong: …`). The Findings page shows the dismissals by kind beside the precision, which does not change. The migration only adds a nullable column.
+
+### Patch Changes
+
+- [#119](https://github.com/sakuga-software/kento/pull/119) [`6f1efae`](https://github.com/sakuga-software/kento/commit/6f1efae7bff05a8c5e9a8124c9030aabcecb0923) - The service signs in with better-auth 1.7.31, which fixes session cookies that stayed valid after an API key was deleted (SEC-70).
+
+- [#128](https://github.com/sakuga-software/kento/pull/128) [`922e53a`](https://github.com/sakuga-software/kento/commit/922e53a583a10c0c9d72bb89990922daf148887a) - The service signs in with better-auth 1.7.32.
+
+- [#122](https://github.com/sakuga-software/kento/pull/122) [`e0a0a43`](https://github.com/sakuga-software/kento/commit/e0a0a43b268c58370a542df85b43455d2b85c8ce) - Review: a critical change whose access check uses no role of a user (a device, a subscription, a token) no longer always needs a person to review it. The review names the principal of the check as the code names it, or gives the reason why no role applies, and the summary shows that reason. A reason does not count when the code checks roles of users (KNT-217).
+
+- [#109](https://github.com/sakuga-software/kento/pull/109) [`290e14c`](https://github.com/sakuga-software/kento/commit/290e14ca4a56ae568cc4bf5831342807aef2eb24) - Reviews drop more minor findings that say that no change is needed: a fix that says it and then only gives its reasons ("No change needed: the caller checks the count first"), a fix that keeps a named piece of code as it is, and the same fixes in French. A fix that also names a change keeps its finding.
+
+- [#113](https://github.com/sakuga-software/kento/pull/113) [`0ce2b3b`](https://github.com/sakuga-software/kento/commit/0ce2b3b6e3e3a05dd721102d0f0f2077d9f9e054) - Runner: a review of a repository with SHA-256 objects works. Before, each review of such a repository failed on the clone with "couldn't find remote ref".
+
+- [#110](https://github.com/sakuga-software/kento/pull/110) [`0da680f`](https://github.com/sakuga-software/kento/commit/0da680f7b3cf2f1a6fb0c36dd37bc45bd7a1da2f) - Reviews: a finding on code that a merge brought from outside the pull request, such as main merged into a pull request of a stack, is now in « To consider ». It does not block, so it does not cap the score at 2.
+
+- [#106](https://github.com/sakuga-software/kento/pull/106) [`ce118fe`](https://github.com/sakuga-software/kento/commit/ce118fe690c78feb3dce3814c76b110e00e09087) - Settings: one save bar for the cost cap, the default values and the trusted bots. It lists the unsaved changes, saves them in one version, and keeps a level that you did not change on the value of Kentō. The provider, the model and the fallback of each level are in one table. The health of the GitHub App has its own screen, /settings/app, with its state on a card of the settings.
+
+- [#127](https://github.com/sakuga-software/kento/pull/127) [`8a19e38`](https://github.com/sakuga-software/kento/commit/8a19e38896b5e840d1ce8e54f4843c60115c6ad4) - Commands: every text that shows the `reject` command now shows its kind, `@kento-review reject <kind>: <cause>`. These texts are the footer of a thread, the commands line of the description, the hint, the replies, the usage text and the docs page. The footer of a thread and the hint name the kinds: `wrong`, `intended`, `accepted`, `out-of-scope`, `no-change`, `duplicate`. A cause with no kind still works, and its kind stays `unknown` (KNT-225).
+
+- [#114](https://github.com/sakuga-software/kento/pull/114) [`f02941f`](https://github.com/sakuga-software/kento/commit/f02941f65de29718c63443c43b70fc9974b6977e) - Review: a critical change whose files have parentheses, brackets or spaces in their path (`app/(group)/actions.ts`, `app/[id]/page.tsx`, `app/my file.ts`) is no longer capped at 3. Before, "Paths checked" marked these files "(not in the diff)", even when the review named them. A file name out of ASCII no longer fails the review.
+
+- [#105](https://github.com/sakuga-software/kento/pull/105) [`95f056f`](https://github.com/sakuga-software/kento/commit/95f056f50f2e052e0edcde00adb9134d36bbe7ed) - The dashboard gets a period (today, 7 days or 30 days) for its numbers of reviews and failures, the failures are counted out of the jobs, runners and keys of the period, and "All reviews" lists every review by pages. The screen of a pull request shows a seal for each pass of the last review, and the hover of a case of the sheet gives the commit of its review.
+
 ## 0.2.2
 
 ### Patch Changes
